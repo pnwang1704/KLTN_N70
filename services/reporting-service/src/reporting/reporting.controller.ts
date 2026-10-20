@@ -5,6 +5,7 @@ import {
   AiAnalyticsService,
   type AiSummaryRequest,
   type AiChatRequest,
+  type AiInventoryForecastRequest,
 } from './ai-analytics.service';
 
 @Controller('reports')
@@ -88,6 +89,11 @@ export class ReportingController {
     return this.aiAnalyticsService.chatWithAi(body || { question: '' });
   }
 
+  @Post('ai-inventory-forecast')
+  getAiInventoryForecastHttp(@Body() body: AiInventoryForecastRequest) {
+    return this.aiAnalyticsService.generateInventoryForecast(body || {});
+  }
+
   // --- RABBITMQ MESSAGE PATTERNS (Via API Gateway) ---
   @MessagePattern('report_overview')
   getOverviewRpc(@Payload() query: ReportFilterQuery) {
@@ -132,5 +138,10 @@ export class ReportingController {
   @MessagePattern('report_ai_chat')
   getAiChatRpc(@Payload() body: AiChatRequest) {
     return this.aiAnalyticsService.chatWithAi(body || { question: '' });
+  }
+
+  @MessagePattern('report_ai_inventory_forecast')
+  getAiInventoryForecastRpc(@Payload() body: AiInventoryForecastRequest) {
+    return this.aiAnalyticsService.generateInventoryForecast(body || {});
   }
 }
