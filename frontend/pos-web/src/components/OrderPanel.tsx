@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useCart } from '../context/CartContext';
 import { useHeldOrders } from '../context/HeldOrdersContext';
 import { formatCurrency, cn } from '../lib/utils';
-import { Trash2, Send, CreditCard, LayoutGrid, Tag, BookmarkPlus, AlertTriangle } from 'lucide-react';
+import { Trash2, Send, CreditCard, LayoutGrid, Tag, BookmarkPlus, AlertTriangle, Ticket, X } from 'lucide-react';
 import api from '../lib/axios';
 import { TableMap } from './TableMap';
 import { SuccessModal, ErrorModal, WarningModal } from './ui/Modals';
@@ -47,6 +47,54 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   const [successMsg, setSuccessMsg] = useState<{ title?: string; message: string; subMessage?: string } | null>(null);
   const [warningMsg, setWarningMsg] = useState<{ title?: string; message: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState<{ title?: string; error: string } | null>(null);
+  const [voucherInput, setVoucherInput] = useState<string>('');
+  const [appliedVoucher, setAppliedVoucher] = useState<{
+    code: string;
+    name: string;
+    discountAmount: number;
+    discountPercent: number;
+    minOrderAmount: number;
+  } | null>(null);
+  const [voucherError, setVoucherError] = useState<string | null>(null);
+  const [isValidatingVoucher, setIsValidatingVoucher] = useState(false);
+  const [availableVouchers, setAvailableVouchers] = useState<
+    Array<{
+      id: string;
+      code: string;
+      name: string;
+      discountType: 'PERCENT' | 'AMOUNT';
+      discountValue: number;
+      maxDiscountAmount?: number | null;
+      minOrderAmount: number;
+      maxUses?: number | null;
+      usedCount: number;
+      expiresAt?: string | null;
+      isActive: boolean;
+    }>
+  >([]);
+
+  useEffect(() => {
+    let mounted = true;
+    const targetBranch =
+      branchId && String(branchId).toUpperCase() !== 'ALL' ? String(branchId) : '';
+    api
+      .get(targetBranch ? `/vouchers?branchId=${encodeURIComponent(targetBranch)}` : '/vouchers')
+      .then((res) => {
+        if (!mounted || !Array.isArray(res.data)) return;
+        const now = new Date();
+        const active = res.data.filter((v: any) => {
+          if (!v.isActive) return false;
+          if (v.expiresAt && now > new Date(v.expiresAt)) return false;
+          if (v.maxUses !== null && v.maxUses !== undefined && v.usedCount >= v.maxUses) return false;
+          return true;
+        });
+        setAvailableVouchers(active);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [branchId]);
 
   const isAllBranchesMode =
     !branchId ||
@@ -59,7 +107,10 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   let discountAmount = 0;
   let discountPercent = 0;
 
-  if (discountType === 'PERCENT') {
+  if (appliedVoucher) {
+    discountAmount = Math.min(subtotal, Math.max(0, appliedVoucher.discountAmount));
+    discountPercent = subtotal > 0 ? Math.round((discountAmount / subtotal) * 100) : 0;
+  } else if (discountType === 'PERCENT') {
     discountPercent = Math.min(100, Math.max(0, parsedDiscountRaw));
     discountAmount = Math.round((subtotal * discountPercent) / 100);
   } else {
@@ -73,8 +124,53 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
     if (cart.length === 0) {
       setTableId('');
       setDiscountInput('');
+      setVoucherInput('');
+      setAppliedVoucher(null);
+      setVoucherError(null);
     }
   }, [cart.length]);
+
+  useEffect(() => {
+    if (appliedVoucher && subtotal < appliedVoucher.minOrderAmount) {
+      setAppliedVoucher(null);
+      setVoucherError(
+        `Đã gỡ mã ${appliedVoucher.code} vì tạm tính nhỏ hơn tối thiểu ${formatCurrency(appliedVoucher.minOrderAmount)}`,
+      );
+    }
+  }, [subtotal, appliedVoucher]);
+
+  const handleApplyVoucher = async (overrideCode?: string) => {
+    const code = (overrideCode ?? voucherInput).trim().toUpperCase();
+    if (!code) return;
+    if (cart.length === 0) {
+      setVoucherError('Vui lòng chọn món trước khi áp dụng mã khuyến mãi');
+      return;
+    }
+    setVoucherInput(code);
+    setIsValidatingVoucher(true);
+    setVoucherError(null);
+    try {
+      const res = await api.post('/vouchers/validate', {
+        code,
+        subtotal,
+        branchId: String(branchId || '1'),
+      });
+      const data = res.data;
+      setAppliedVoucher({
+        code: data.voucher.code,
+        name: data.voucher.name,
+        discountAmount: Number(data.discountAmount || 0),
+        discountPercent: Number(data.discountPercent || 0),
+        minOrderAmount: Number(data.voucher.minOrderAmount || 0),
+      });
+      setDiscountInput('');
+    } catch (err: any) {
+      setAppliedVoucher(null);
+      setVoucherError(err?.response?.data?.message || 'Mã khuyến mãi không hợp lệ');
+    } finally {
+      setIsValidatingVoucher(false);
+    }
+  };
 
   const handleDiscountChange = (val: string) => {
     const digits = val.replace(/\D/g, '');
@@ -144,6 +240,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         totalAmount: subtotal,
         finalAmount: finalTotal,
         discountPercent,
+        voucherCode: appliedVoucher?.code,
         items: cart.map(item => ({
           productId: item.productId,
           productName: item.productName,
@@ -170,6 +267,9 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       clearCart();
       setTableId('');
       setDiscountInput('');
+      setVoucherInput('');
+      setAppliedVoucher(null);
+      setVoucherError(null);
     } catch (error) {
       console.error(error);
       setErrorMsg({
@@ -213,6 +313,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       totalAmount: subtotal,
       finalAmount: finalTotal,
       discountPercent,
+      voucherCode: appliedVoucher?.code,
       items: cart.map(item => ({
         productId: item.productId,
         productName: item.productName,
@@ -338,8 +439,136 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           <span className="font-semibold text-zinc-900">{formatCurrency(subtotal)}</span>
         </div>
 
+        {/* Khối Áp mã khuyến mãi / Voucher */}
+        <div className="bg-blue-50/50 border border-blue-200/80 rounded-xl p-2.5 space-y-1.5">
+          {appliedVoucher ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-blue-700 min-w-0">
+                <Ticket size={14} className="shrink-0" />
+                <span className="truncate">
+                  Voucher {appliedVoucher.code} (-{formatCurrency(appliedVoucher.discountAmount)})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAppliedVoucher(null);
+                  setVoucherInput('');
+                  setVoucherError(null);
+                }}
+                className="p-1 rounded-md text-zinc-500 hover:bg-blue-100 hover:text-red-600 cursor-pointer"
+                title="Gỡ mã khuyến mãi"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <div className="relative flex-1">
+                <Ticket
+                  size={14}
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-blue-500"
+                />
+                <input
+                  type="text"
+                  value={voucherInput}
+                  onChange={(e) => {
+                    setVoucherInput(e.target.value.toUpperCase());
+                    if (voucherError) setVoucherError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleApplyVoucher();
+                    }
+                  }}
+                  placeholder="Nhập mã Voucher (VD: WELCOME10, GIAM15K)..."
+                  className="w-full pl-8 pr-2.5 py-1.5 text-xs font-semibold uppercase bg-white border border-blue-200 rounded-lg focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={isValidatingVoucher || !voucherInput.trim() || cart.length === 0}
+                onClick={() => handleApplyVoucher()}
+                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold disabled:opacity-40 cursor-pointer shrink-0"
+              >
+                {isValidatingVoucher ? '...' : 'Áp mã'}
+              </button>
+            </div>
+          )}
+
+          {/* Danh sách thẻ Voucher chọn nhanh 1-chạm (không cần nhớ mã) */}
+          {!appliedVoucher && availableVouchers.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 pt-0.5">
+              {availableVouchers.map((v) => {
+                const minOrder = Number(v.minOrderAmount || 0);
+                const isEligible = cart.length > 0 && subtotal >= minOrder;
+                const missing = Math.max(0, minOrder - subtotal);
+                const label =
+                  v.discountType === 'PERCENT'
+                    ? `-${v.discountValue}%`
+                    : `-${Math.round(v.discountValue / 1000)}k`;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    disabled={isValidatingVoucher || !isEligible}
+                    onClick={() => handleApplyVoucher(v.code)}
+                    title={
+                      isEligible
+                        ? `${v.name} (Nhấn để áp dụng ngay)`
+                        : `${v.name} — Cần thêm ${formatCurrency(missing)}`
+                    }
+                    className={cn(
+                      'shrink-0 px-2.5 py-1.5 rounded-lg border text-left transition-all flex flex-col gap-0.5',
+                      isEligible
+                        ? 'bg-white border-blue-300 hover:border-blue-600 hover:bg-blue-50 cursor-pointer shadow-2xs'
+                        : 'bg-zinc-100/80 border-zinc-200 opacity-65 cursor-not-allowed',
+                    )}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={cn(
+                          'text-[11px] font-black tracking-wide',
+                          isEligible ? 'text-blue-700' : 'text-zinc-500',
+                        )}
+                      >
+                        {v.code}
+                      </span>
+                      <span
+                        className={cn(
+                          'text-[10px] font-bold px-1 py-0.2 rounded',
+                          isEligible
+                            ? 'bg-blue-100 text-blue-700'
+                            : 'bg-zinc-200 text-zinc-500',
+                        )}
+                      >
+                        {label}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-zinc-500 leading-tight">
+                      {isEligible
+                        ? minOrder > 0
+                          ? `Đơn ≥ ${Math.round(minOrder / 1000)}k`
+                          : 'Áp dụng ngay'
+                        : cart.length === 0
+                        ? `Đơn ≥ ${Math.round(minOrder / 1000)}k`
+                        : `Thiếu ${formatCurrency(missing)}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {voucherError && (
+            <p className="text-[11px] font-medium text-red-600">{voucherError}</p>
+          )}
+        </div>
+
         {/* Khối Chiết khấu (Discount) */}
         <div className="p-3 bg-zinc-50 border border-zinc-200/80 rounded-xl space-y-2.5">
+          <div className={cn('space-y-2.5 transition-opacity', appliedVoucher && 'opacity-45 pointer-events-none select-none')}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-bold text-zinc-700 flex items-center gap-1">
@@ -385,6 +614,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
             <div className="relative w-32">
               <input
                 type="text"
+                disabled={Boolean(appliedVoucher)}
                 value={discountInput}
                 onChange={(e) => handleDiscountChange(e.target.value)}
                 placeholder="0"
@@ -451,6 +681,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
               ))}
             </div>
           )}
+          </div>
 
           {/* If discount applied, show discount deduction line */}
           {discountAmount > 0 && (

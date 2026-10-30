@@ -158,7 +158,11 @@ export const Receipt: React.FC<ReceiptProps> = ({ order, user, branch }) => {
         </div>
         {discountAmount > 0 && (
           <div className="flex justify-between text-xs">
-            <span>Chiết khấu ({discountPercent}%):</span>
+            <span>
+              {order.voucherCode
+                ? `Giảm giá (Voucher ${order.voucherCode}):`
+                : `Chiết khấu (${discountPercent}%):`}
+            </span>
             <span>-{formatCurrency(discountAmount)}</span>
           </div>
         )}

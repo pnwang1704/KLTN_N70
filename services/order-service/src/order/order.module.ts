@@ -11,10 +11,12 @@ import { Expense } from './entities/expense.entity';
 import { Shift } from '../shift/entities/shift.entity';
 import { Employee } from '../employee/entities/employee.entity';
 import { EventsGateway } from '../events/events.gateway';
+import { VoucherModule } from '../voucher/voucher.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Order, OrderItem, OrderItemTopping, Payment, Expense, Shift, Employee]),
+    VoucherModule,
     ClientsModule.register([
       {
         name: 'INVENTORY_SERVICE',

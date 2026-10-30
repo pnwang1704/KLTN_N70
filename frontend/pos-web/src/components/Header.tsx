@@ -1,5 +1,5 @@
 import React from 'react';
-import { Wifi, WifiOff, LogOut, Bell, Clock, Menu, Store, History, BarChart3, Receipt, Warehouse, Users, X, Check, FileText, QrCode, FileEdit, Building2, TrendingUp } from 'lucide-react';
+import { Wifi, WifiOff, LogOut, Bell, Clock, Menu, Store, History, BarChart3, Receipt, Warehouse, Users, X, Check, FileText, QrCode, FileEdit, Building2, TrendingUp, Ticket } from 'lucide-react';
 import { cn } from '../lib/utils';
 import type { NotificationItem } from '../hooks/useSocket';
 import type { ShiftSession } from './ShiftSelectModal';
@@ -22,6 +22,7 @@ interface HeaderProps {
   onOpenShiftSelect?: () => void;
   onOpenExpenseModal?: () => void;
   onOpenShiftManagement?: () => void;
+  onOpenVoucherManagement?: () => void;
   onOpenAttendanceKiosk?: () => void;
   onOpenTimesheet?: () => void;
   pendingQrCount?: number;
@@ -44,6 +45,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenShiftSelect,
   onOpenExpenseModal,
   onOpenShiftManagement,
+  onOpenVoucherManagement,
   onOpenAttendanceKiosk,
   onOpenTimesheet,
   pendingQrCount = 0,
@@ -561,6 +563,21 @@ export const Header: React.FC<HeaderProps> = ({
                       <Warehouse size={16} />
                     </div>
                     <span className="flex-1">Quản lý kho</span>
+                  </button>
+
+                  {/* Quản lý Khuyến mãi / Voucher */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsDrawerOpen(false);
+                      onOpenVoucherManagement?.();
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-left text-sm text-zinc-700 hover:bg-blue-50 hover:text-blue-700 font-medium transition-all cursor-pointer"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0 border border-amber-200">
+                      <Ticket size={16} />
+                    </div>
+                    <span className="flex-1">Quản lý Khuyến mãi (Voucher)</span>
                   </button>
 
                   {/* Quản lý ca làm việc */}
