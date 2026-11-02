@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { columnNumericTransformer } from '../../common/transformers/numeric.transformer';
 
 @Entity('employees')
 export class Employee {
@@ -19,6 +20,39 @@ export class Employee {
 
   @Column({ default: '1234' })
   pinCode: string;
+
+  @Column({ type: 'varchar', default: 'HOURLY' })
+  salaryType: string; // 'HOURLY' | 'MONTHLY'
+
+  @Column('decimal', {
+    precision: 12,
+    scale: 2,
+    default: 28000,
+    transformer: columnNumericTransformer,
+  })
+  hourlyRate: number;
+
+  @Column('decimal', {
+    precision: 12,
+    scale: 2,
+    default: 7500000,
+    transformer: columnNumericTransformer,
+  })
+  monthlySalary: number;
+
+  @Column('decimal', {
+    precision: 12,
+    scale: 2,
+    default: 300000,
+    transformer: columnNumericTransformer,
+  })
+  defaultAllowance: number;
+
+  @Column({ type: 'varchar', nullable: true })
+  bankName?: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  bankAccount?: string | null;
 
   @Column({ type: 'text', nullable: true })
   avatarUrl?: string | null;
