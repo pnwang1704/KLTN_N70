@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsOptional, IsBoolean, IsArray } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsBoolean, IsArray, IsNumber } from 'class-validator';
 
 export class CreateEmployeeDto {
   @IsString()
@@ -20,6 +20,30 @@ export class CreateEmployeeDto {
   @IsString()
   @IsNotEmpty()
   pinCode: string;
+
+  @IsOptional()
+  @IsString()
+  salaryType?: string; // 'HOURLY' | 'MONTHLY'
+
+  @IsOptional()
+  @IsNumber()
+  hourlyRate?: number;
+
+  @IsOptional()
+  @IsNumber()
+  monthlySalary?: number;
+
+  @IsOptional()
+  @IsNumber()
+  defaultAllowance?: number;
+
+  @IsOptional()
+  @IsString()
+  bankName?: string;
+
+  @IsOptional()
+  @IsString()
+  bankAccount?: string;
 
   @IsOptional()
   @IsString()
