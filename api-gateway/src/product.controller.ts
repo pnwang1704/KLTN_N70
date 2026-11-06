@@ -82,10 +82,48 @@ export class ProductController {
 
   @Public()
   @Get('products')
-  async getProducts(@Query('includeInactive') includeInactive?: string) {
+  async getProducts(
+    @Query('includeInactive') includeInactive?: string,
+    @Query('branchId') branchId?: string,
+  ) {
     return firstValueFrom(
       this.productClient
-        .send({ cmd: 'get_products' }, { includeInactive: includeInactive === 'true' })
+        .send(
+          { cmd: 'get_products' },
+          { includeInactive: includeInactive === 'true', branchId },
+        )
+        .pipe(timeout(10000)),
+    );
+  }
+
+  @Public()
+  @Get('products/branch-availability/:branchId')
+  async getBranchProductAvailabilities(@Param('branchId') branchId: string) {
+    return firstValueFrom(
+      this.productClient
+        .send({ cmd: 'get_branch_product_availabilities' }, { branchId })
+        .pipe(timeout(10000)),
+    );
+  }
+
+  @Roles('ADMIN', 'MANAGER')
+  @Patch('products/:id/availability')
+  async updateBranchProductAvailability(
+    @Param('id') id: string,
+    @Body()
+    body: { branchId: string; isAvailable?: boolean; customPrice?: number | string | null },
+  ) {
+    return firstValueFrom(
+      this.productClient
+        .send(
+          { cmd: 'update_branch_product_availability' },
+          {
+            id,
+            branchId: body?.branchId,
+            isAvailable: body?.isAvailable,
+            customPrice: body?.customPrice,
+          },
+        )
         .pipe(timeout(10000)),
     );
   }

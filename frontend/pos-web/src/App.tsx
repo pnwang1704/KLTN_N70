@@ -165,6 +165,8 @@ function App() {
             <ProductList
               onSelectProduct={setSelectedProduct}
               userRole={user?.role}
+              branchId={branchId}
+              branchName={activeBranch?.name}
             />
           </div>
           

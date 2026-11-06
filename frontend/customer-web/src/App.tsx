@@ -70,9 +70,10 @@ function MainApp() {
     let isMounted = true;
     const fetchMenuData = async () => {
       try {
+        const targetBranch = branchId || '1';
         const [catRes, prodRes] = await Promise.all([
           api.get('/categories'),
-          api.get('/products'),
+          api.get(`/products?branchId=${encodeURIComponent(targetBranch)}`),
         ]);
         if (!isMounted) return;
 
@@ -90,6 +91,11 @@ function MainApp() {
             name: p.name,
             description: p.description || '',
             basePrice: Number(p.basePrice) || 0,
+            originalBasePrice:
+              p.originalBasePrice !== undefined ? Number(p.originalBasePrice) : Number(p.basePrice) || 0,
+            customPrice:
+              p.customPrice !== undefined && p.customPrice !== null ? Number(p.customPrice) : null,
+            isAvailable: p.isAvailable !== undefined ? Boolean(p.isAvailable) : true,
             imageUrl: p.imageUrl || 'https://images.unsplash.com/photo-1558857563-b37cf5a228f4?auto=format&fit=crop&q=80&w=400',
             sizes: Array.isArray(p.sizes) && p.sizes.length > 0
               ? p.sizes
@@ -107,7 +113,7 @@ function MainApp() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [branchId]);
 
   // Fetch active orders of current table
   const fetchActiveOrders = useCallback(async (bId?: string, tId?: string) => {

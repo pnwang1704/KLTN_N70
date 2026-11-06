@@ -40,8 +40,24 @@ export class ProductController {
   }
 
   @Get('products')
-  async getProductsHttp(@Query('includeInactive') includeInactive?: string) {
-    return this.productService.getProducts(includeInactive === 'true');
+  async getProductsHttp(
+    @Query('includeInactive') includeInactive?: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    return this.productService.getProducts(includeInactive === 'true', branchId);
+  }
+
+  @Get('products/branch-availability/:branchId')
+  async getBranchAvailabilitiesHttp(@Param('branchId') branchId: string) {
+    return this.productService.getBranchAvailabilities(branchId);
+  }
+
+  @Patch('products/:id/availability')
+  async updateBranchAvailabilityHttp(
+    @Param('id') id: string,
+    @Body() body: { branchId: string; isAvailable?: boolean; customPrice?: number | string | null },
+  ) {
+    return this.productService.upsertBranchAvailability(id, body?.branchId, body);
   }
 
   @Get('products/:id')
@@ -121,8 +137,33 @@ export class ProductController {
   }
 
   @MessagePattern({ cmd: 'get_products' })
-  async getProductsRpc(@Payload() data?: { includeInactive?: boolean }) {
-    return this.productService.getProducts(Boolean(data?.includeInactive));
+  async getProductsRpc(@Payload() data?: { includeInactive?: boolean; branchId?: string }) {
+    return this.productService.getProducts(Boolean(data?.includeInactive), data?.branchId);
+  }
+
+  @MessagePattern({ cmd: 'get_branch_product_availabilities' })
+  async getBranchAvailabilitiesRpc(@Payload() data: { branchId: string }) {
+    return this.productService.getBranchAvailabilities(data?.branchId);
+  }
+
+  @MessagePattern({ cmd: 'update_branch_product_availability' })
+  async updateBranchAvailabilityRpc(
+    @Payload()
+    data: {
+      id: string;
+      branchId: string;
+      isAvailable?: boolean;
+      customPrice?: number | string | null;
+    },
+  ) {
+    try {
+      return await this.productService.upsertBranchAvailability(data.id, data.branchId, {
+        isAvailable: data.isAvailable,
+        customPrice: data.customPrice,
+      });
+    } catch (err: any) {
+      throw new RpcException(err?.response || { statusCode: 400, message: err?.message });
+    }
   }
 
   @MessagePattern({ cmd: 'get_product' })
