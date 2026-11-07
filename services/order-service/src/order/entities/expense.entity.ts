@@ -21,6 +21,10 @@ export class Expense {
   @Column({ nullable: true })
   note: string;
 
+  // 'SHIFT_CASH' (chi tiền mặt từ két thu ngân trong ca) | 'PAYROLL' (chi lương từ quỹ công ty, không trừ két ca)
+  @Column({ type: 'varchar', default: 'SHIFT_CASH' })
+  category: string;
+
   @CreateDateColumn()
   createdAt: Date;
 }
