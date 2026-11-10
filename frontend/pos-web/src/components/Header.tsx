@@ -1,5 +1,5 @@
 import React from 'react';
-import { Wifi, WifiOff, LogOut, Bell, Clock, Menu, Store, History, BarChart3, Receipt, Warehouse, Users, X, Check, FileText, QrCode, FileEdit, Building2, TrendingUp, Ticket, Award } from 'lucide-react';
+import { Wifi, WifiOff, LogOut, Bell, Clock, Menu, Store, History, BarChart3, Receipt, Warehouse, Users, X, Check, FileText, QrCode, FileEdit, Building2, TrendingUp, Ticket, Award, DollarSign, ShieldCheck } from 'lucide-react';
 import { cn } from '../lib/utils';
 import type { NotificationItem } from '../hooks/useSocket';
 import type { ShiftSession } from './ShiftSelectModal';
@@ -26,6 +26,8 @@ interface HeaderProps {
   onOpenCustomerManagement?: () => void;
   onOpenAttendanceKiosk?: () => void;
   onOpenTimesheet?: () => void;
+  onOpenPayrollManagement?: () => void;
+  onOpenPayslipKiosk?: () => void;
   pendingQrCount?: number;
   onOpenQrApproval?: () => void;
 }
@@ -50,6 +52,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenCustomerManagement,
   onOpenAttendanceKiosk,
   onOpenTimesheet,
+  onOpenPayrollManagement,
+  onOpenPayslipKiosk,
   pendingQrCount = 0,
   onOpenQrApproval,
 }) => {
@@ -500,6 +504,20 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className="flex-1">Chấm công nhân viên (Kiosk)</span>
               </button>
 
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  onOpenPayslipKiosk?.();
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-left text-sm text-zinc-700 hover:bg-indigo-50 hover:text-indigo-700 font-medium transition-all cursor-pointer"
+              >
+                <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                  <ShieldCheck size={16} />
+                </div>
+                <span className="flex-1">Tra cứu Phiếu lương (Kiosk PIN)</span>
+              </button>
+
               {/* Admin/Manager Section */}
               {(user?.role === 'ADMIN' || user?.role === 'MANAGER') && (
                 <>
@@ -627,6 +645,20 @@ export const Header: React.FC<HeaderProps> = ({
                       <Users size={16} />
                     </div>
                     <span className="flex-1">Quản lý Nhân sự & Bảng công</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsDrawerOpen(false);
+                      onOpenPayrollManagement?.();
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-left text-sm text-zinc-700 hover:bg-emerald-50 hover:text-emerald-700 font-medium transition-all cursor-pointer"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-200">
+                      <DollarSign size={16} />
+                    </div>
+                    <span className="flex-1">Bảng lương Nhân viên (Payroll)</span>
                   </button>
                 </>
               )}
