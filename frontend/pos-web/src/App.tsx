@@ -20,6 +20,8 @@ import { HeldOrdersDrawer } from './components/HeldOrdersDrawer';
 import { QrOrderApprovalModal } from './components/QrOrderApprovalModal';
 import { VoucherManagementModal } from './components/VoucherManagementModal';
 import { CustomerManagementModal } from './components/CustomerManagementModal';
+import { PayrollManagementModal } from './components/PayrollManagementModal';
+import { PayslipKioskModal } from './components/PayslipKioskModal';
 import { useSocket } from './hooks/useSocket';
 import api from './lib/axios';
 import type { Product } from './types';
@@ -41,6 +43,8 @@ function App() {
   const [showCustomerManagementModal, setShowCustomerManagementModal] = useState<boolean>(false);
   const [showAttendanceKiosk, setShowAttendanceKiosk] = useState<boolean>(false);
   const [showTimesheetModal, setShowTimesheetModal] = useState<boolean>(false);
+  const [showPayrollManagement, setShowPayrollManagement] = useState<boolean>(false);
+  const [showPayslipKiosk, setShowPayslipKiosk] = useState<boolean>(false);
   const [showQrApprovalModal, setShowQrApprovalModal] = useState<boolean>(false);
   
   useEffect(() => {
@@ -161,6 +165,8 @@ function App() {
         onOpenCustomerManagement={() => setShowCustomerManagementModal(true)}
         onOpenAttendanceKiosk={() => setShowAttendanceKiosk(true)}
         onOpenTimesheet={() => setShowTimesheetModal(true)}
+        onOpenPayrollManagement={() => setShowPayrollManagement(true)}
+        onOpenPayslipKiosk={() => setShowPayslipKiosk(true)}
         pendingQrCount={pendingQrOrders.length}
         onOpenQrApproval={() => setShowQrApprovalModal(true)}
       />
@@ -318,6 +324,22 @@ function App() {
         user={user}
         branchId={branchId}
         branches={branches}
+      />
+
+      {/* Payroll Management Modal (Admin/Manager) */}
+      <PayrollManagementModal
+        isOpen={showPayrollManagement}
+        onClose={() => setShowPayrollManagement(false)}
+        branchId={branchId}
+        branches={branches}
+        user={user}
+      />
+
+      {/* Kiosk Payslip Self-Service Modal (Mã NV + PIN + Auto-logout 45s) */}
+      <PayslipKioskModal
+        isOpen={showPayslipKiosk}
+        onClose={() => setShowPayslipKiosk(false)}
+        branchId={branchId}
       />
 
       {/* Held / Draft Orders Drawer */}
