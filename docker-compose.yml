@@ -190,6 +190,7 @@ services:
     ports:
       - '3004:3004' # Socket.IO port
     environment:
+      - TZ=Asia/Ho_Chi_Minh
       - RABBITMQ_URL=amqp://user:password@rabbitmq:5672
       - DATABASE_URL=${ORDER_DATABASE_URL}
       - DATABASE_SSL=true
