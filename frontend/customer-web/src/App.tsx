@@ -34,7 +34,7 @@ function MainApp() {
   const [branchName, setBranchName] = useState<string>('');
   const [categories, setCategories] = useState<Category[]>(mockCategories);
   const [products, setProducts] = useState<Product[]>(mockProducts);
-  const [activeCategoryId, setActiveCategoryId] = useState(mockCategories[0].id);
+  const [activeCategoryId, setActiveCategoryId] = useState<string>('ALL');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isActiveOrderOpen, setIsActiveOrderOpen] = useState(false);
@@ -80,7 +80,7 @@ function MainApp() {
         if (Array.isArray(catRes.data) && catRes.data.length > 0) {
           setCategories(catRes.data);
           setActiveCategoryId((prev) =>
-            catRes.data.some((c: Category) => c.id === prev) ? prev : catRes.data[0].id
+            prev === 'ALL' || catRes.data.some((c: Category) => c.id === prev) ? prev : 'ALL'
           );
         }
 
@@ -220,7 +220,10 @@ function MainApp() {
     setPaymentSuccessNotice(null);
   };
 
-  const filteredProducts = products.filter(p => p.categoryId === activeCategoryId);
+  const filteredProducts =
+    activeCategoryId === 'ALL'
+      ? products
+      : products.filter(p => p.categoryId === activeCategoryId);
 
   if (showManualTableSelect) {
     return (
@@ -270,6 +273,17 @@ function MainApp() {
         {/* Category Horizontal Scroll */}
         <div className="sticky top-[61px] z-30 bg-white/90 backdrop-blur-md border-b border-zinc-100 py-3 shadow-xs">
           <div className="flex gap-2 overflow-x-auto px-4 hide-scrollbar snap-x">
+            <button
+              onClick={() => setActiveCategoryId('ALL')}
+              className={cn(
+                "whitespace-nowrap px-4 py-2 rounded-full text-xs sm:text-sm font-semibold snap-start transition-all cursor-pointer shrink-0 active:scale-95",
+                activeCategoryId === 'ALL'
+                  ? "bg-zinc-900 text-white shadow-xs"
+                  : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900"
+              )}
+            >
+              Tất cả
+            </button>
             {categories.map(cat => (
               <button
                 key={cat.id}

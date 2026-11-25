@@ -30,7 +30,7 @@ export const ProductList: React.FC<ProductListProps> = ({
   const [categories, setCategories] = useState<Category[]>(mockCategories);
   const [products, setProducts] = useState<Product[]>(mockProducts);
   const [toppings, setToppings] = useState<Topping[]>(mockToppings);
-  const [activeCategory, setActiveCategory] = useState(mockCategories[0].id);
+  const [activeCategory, setActiveCategory] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
@@ -60,7 +60,7 @@ export const ProductList: React.FC<ProductListProps> = ({
       if (Array.isArray(catRes.data) && catRes.data.length > 0) {
         setCategories(catRes.data);
         setActiveCategory((prev) =>
-          catRes.data.some((c: Category) => c.id === prev) ? prev : catRes.data[0].id,
+          prev === 'ALL' || catRes.data.some((c: Category) => c.id === prev) ? prev : 'ALL',
         );
       }
 
@@ -110,6 +110,7 @@ export const ProductList: React.FC<ProductListProps> = ({
 
   const filteredProducts = products.filter((p) => {
     if (search) return p.name.toLowerCase().includes(search.toLowerCase());
+    if (activeCategory === 'ALL') return true;
     return p.categoryId === activeCategory;
   });
 
@@ -261,6 +262,17 @@ export const ProductList: React.FC<ProductListProps> = ({
 
         {!search && (
           <div className="flex gap-2 overflow-x-auto hide-scrollbar">
+            <button
+              onClick={() => setActiveCategory('ALL')}
+              className={cn(
+                'whitespace-nowrap px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer',
+                activeCategory === 'ALL'
+                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                  : 'bg-white text-zinc-600 border border-zinc-200 hover:bg-zinc-50',
+              )}
+            >
+              Tất cả
+            </button>
             {categories.map((cat) => (
               <button
                 key={cat.id}
