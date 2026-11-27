@@ -54,6 +54,12 @@ export class Voucher {
   @Column({ type: 'varchar', length: 64, nullable: true })
   branchId: string | null;
 
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  customerId: string | null;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  customerPhone: string | null;
+
   @Column({ type: 'timestamp', nullable: true })
   expiresAt: Date | null;
 

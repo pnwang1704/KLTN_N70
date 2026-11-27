@@ -79,13 +79,34 @@ export class VoucherService implements OnModuleInit {
       .replace(/\s+/g, '');
   }
 
-  async findAll(branchId?: string): Promise<Voucher[]> {
+  async findAll(
+    branchId?: string,
+    customerId?: string,
+    includePersonal = false,
+  ): Promise<Voucher[]> {
     const all = await this.voucherRepo.find({ order: { createdAt: 'DESC' } });
     const b = String(branchId ?? '').trim();
-    if (!b || b.toUpperCase() === 'ALL') {
-      return all;
+    const cId = String(customerId ?? '').trim();
+
+    let list =
+      !b || b.toUpperCase() === 'ALL'
+        ? all
+        : all.filter((v) => !v.branchId || v.branchId === 'ALL' || String(v.branchId) === b);
+
+    if (!includePersonal) {
+      list = list.filter((v) => {
+        if (!v.customerId) return true; // Voucher công khai
+        return Boolean(cId) && String(v.customerId) === cId; // Chỉ hiện mã cá nhân của đúng khách đang chọn
+      });
+      // Đưa voucher cá nhân của khách lên đầu danh sách để thu ngân thấy ngay
+      list.sort((a, bItem) => {
+        const aPersonal = a.customerId ? 1 : 0;
+        const bPersonal = bItem.customerId ? 1 : 0;
+        return bPersonal - aPersonal;
+      });
     }
-    return all.filter((v) => !v.branchId || v.branchId === 'ALL' || String(v.branchId) === b);
+
+    return list;
   }
 
   async create(dto: {
@@ -97,6 +118,8 @@ export class VoucherService implements OnModuleInit {
     minOrderAmount?: number;
     maxUses?: number | null;
     branchId?: string | null;
+    customerId?: string | null;
+    customerPhone?: string | null;
     expiresAt?: string | Date | null;
     isActive?: boolean;
   }): Promise<Voucher> {
@@ -141,6 +164,8 @@ export class VoucherService implements OnModuleInit {
         dto.branchId && String(dto.branchId).trim() !== '' && String(dto.branchId).toUpperCase() !== 'ALL'
           ? String(dto.branchId).trim()
           : null,
+      customerId: dto.customerId ? String(dto.customerId).trim() : null,
+      customerPhone: dto.customerPhone ? String(dto.customerPhone).trim() : null,
       expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
       isActive: dto.isActive !== undefined ? Boolean(dto.isActive) : true,
     });
@@ -230,6 +255,7 @@ export class VoucherService implements OnModuleInit {
     rawCode: string,
     rawSubtotal: number,
     branchId?: string,
+    customerId?: string,
   ): Promise<{
     valid: boolean;
     voucher: Voucher;
@@ -254,6 +280,19 @@ export class VoucherService implements OnModuleInit {
     }
     if (voucher.maxUses !== null && voucher.usedCount >= voucher.maxUses) {
       throw new BadRequestException(`Mã khuyến mãi "${code}" đã hết lượt sử dụng`);
+    }
+    if (voucher.customerId) {
+      const normalizedCust = String(customerId ?? '').trim();
+      if (!normalizedCust) {
+        throw new BadRequestException(
+          `Mã "${code}" là ưu đãi cá nhân${voucher.customerPhone ? ` của SĐT ${voucher.customerPhone}` : ''} — vui lòng nhập SĐT thành viên trước khi áp dụng!`,
+        );
+      }
+      if (String(voucher.customerId) !== normalizedCust) {
+        throw new BadRequestException(
+          `Mã "${code}" thuộc về thành viên khác, không thể áp dụng cho khách hàng này!`,
+        );
+      }
     }
 
     const normalizedBranch = String(branchId ?? '').trim();
