@@ -403,13 +403,13 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
             onClick={() => setShowAddIngredientModal(true)}
             className="px-4 py-2 bg-white border border-blue-200 text-blue-600 rounded-xl text-xs font-bold hover:bg-blue-50 flex items-center gap-1.5 cursor-pointer shadow-xs"
           >
-            <Plus size={15} /> + Thêm nguyên liệu mới
+            <Plus size={15} /> Thêm nguyên liệu mới
           </button>
           <button
             onClick={() => handleOpenQuickStockIn()}
             className="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 flex items-center gap-1.5 cursor-pointer shadow-sm"
           >
-            <PlusCircle size={15} /> + Nhập thêm kho
+            <PlusCircle size={15} /> Nhập thêm kho
           </button>
         </div>
       </div>
@@ -570,7 +570,7 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
                             onClick={() => handleOpenQuickStockIn(item.id)}
                             className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
                           >
-                            <Plus size={13} /> + Nhập thêm kho
+                            <Plus size={13} /> Nhập thêm kho
                           </button>
                           <button
                             onClick={() =>
@@ -696,7 +696,7 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
                     className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
                   >
                     <Plus size={15} />
-                    <span>+ Thêm nguyên liệu vào công thức</span>
+                    <span>Thêm nguyên liệu vào công thức</span>
                   </button>
                 </div>
 
@@ -1045,7 +1045,7 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200">
             <div className="px-6 py-4 border-b border-zinc-200 flex justify-between items-center">
-              <h3 className="font-bold text-lg text-zinc-900">+ Nhập thêm hàng vào kho</h3>
+              <h3 className="font-bold text-lg text-zinc-900">Nhập thêm hàng vào kho</h3>
               <button
                 onClick={() => setShowStockInModal(false)}
                 className="p-1 text-zinc-400 hover:text-zinc-900 cursor-pointer"

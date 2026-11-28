@@ -203,7 +203,7 @@ export const RecipeFormModal: React.FC<RecipeFormModalProps> = ({
               onClick={handleAddRow}
               className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
             >
-              <Plus size={14} /> + Thêm nguyên liệu vào công thức
+              <Plus size={14} /> Thêm nguyên liệu vào công thức
             </button>
           </div>
 

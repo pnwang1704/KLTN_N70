@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useCart } from '../context/CartContext';
 import { useHeldOrders } from '../context/HeldOrdersContext';
 import { formatCurrency, cn } from '../lib/utils';
-import { Trash2, Send, CreditCard, LayoutGrid, Tag, BookmarkPlus } from 'lucide-react';
+import { Trash2, Send, CreditCard, LayoutGrid, Tag, BookmarkPlus, AlertTriangle } from 'lucide-react';
 import api from '../lib/axios';
 import { TableMap } from './TableMap';
 import { SuccessModal, ErrorModal, WarningModal } from './ui/Modals';
@@ -47,6 +47,11 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   const [successMsg, setSuccessMsg] = useState<{ title?: string; message: string; subMessage?: string } | null>(null);
   const [warningMsg, setWarningMsg] = useState<{ title?: string; message: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState<{ title?: string; error: string } | null>(null);
+
+  const isAllBranchesMode =
+    !branchId ||
+    String(branchId).trim() === '' ||
+    String(branchId).trim().toUpperCase() === 'ALL';
 
   const subtotal = Math.round(Number(totalAmount) || 0);
   const parsedDiscountRaw = parseInt(discountInput.replace(/\D/g, '') || '0', 10);
@@ -106,6 +111,13 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   };
 
   const handleSendToKitchen = async () => {
+    if (isAllBranchesMode) {
+      setWarningMsg({
+        title: 'Chưa chọn chi nhánh cụ thể',
+        message: 'Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng!',
+      });
+      return;
+    }
     if (cart.length === 0) {
       setWarningMsg({ title: 'Giỏ hàng trống', message: 'Vui lòng chọn món trước khi gửi đơn!' });
       return;
@@ -119,10 +131,14 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
     try {
       const userStr = localStorage.getItem('pos_user');
       const user = userStr ? JSON.parse(userStr) : null;
+      const createdBy = user
+        ? `${user.username || user.fullName || user.id} (${user.role || 'STAFF'})`
+        : 'POS_STAFF';
 
       const payload = {
-        branchId: branchId || user?.branchId || '1',
+        branchId: String(branchId).trim(),
         cashierId: user?.id || user?.sub,
+        createdBy,
         tableId: orderType === 'AT_TABLE' ? tableId : undefined,
         orderType,
         totalAmount: subtotal,
@@ -166,6 +182,13 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   };
 
   const handlePaymentClick = () => {
+    if (isAllBranchesMode) {
+      setWarningMsg({
+        title: 'Chưa chọn chi nhánh cụ thể',
+        message: 'Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng!',
+      });
+      return;
+    }
     if (cart.length === 0) {
       setWarningMsg({ title: 'Giỏ hàng trống', message: 'Vui lòng chọn món trước khi thanh toán!' });
       return;
@@ -177,10 +200,14 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
 
     const userStr = localStorage.getItem('pos_user');
     const user = userStr ? JSON.parse(userStr) : null;
+    const createdBy = user
+      ? `${user.username || user.fullName || user.id} (${user.role || 'STAFF'})`
+      : 'POS_STAFF';
 
     const orderData = {
-      branchId: branchId || user?.branchId || '1',
+      branchId: String(branchId).trim(),
       cashierId: user?.id || user?.sub,
+      createdBy,
       tableId: orderType === 'AT_TABLE' ? tableId : undefined,
       orderType,
       totalAmount: subtotal,
@@ -227,16 +254,19 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           <div className="flex items-center gap-2">
             <input 
               type="text" 
-              placeholder="Chọn bàn hoặc nhập..." 
+              placeholder={isAllBranchesMode ? "Vui lòng chọn chi nhánh trước..." : "Chọn bàn hoặc nhập..."}
               value={tableId ? `Bàn ${tableId}` : ''}
               readOnly
-              className="w-full px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-semibold text-zinc-900 focus:outline-none focus:border-blue-500 cursor-pointer"
-              onClick={() => setShowTableMap(true)}
+              disabled={isAllBranchesMode}
+              className="w-full px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-semibold text-zinc-900 focus:outline-none focus:border-blue-500 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              onClick={() => !isAllBranchesMode && setShowTableMap(true)}
             />
             <button 
+              type="button"
+              disabled={isAllBranchesMode}
               onClick={() => setShowTableMap(true)}
-              className="p-2 bg-blue-100 text-blue-600 rounded-lg hover:bg-blue-200 transition-colors"
-              title="Mở sơ đồ bàn"
+              className="p-2 bg-blue-100 text-blue-600 rounded-lg hover:bg-blue-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              title={isAllBranchesMode ? "Vui lòng chọn một chi nhánh cụ thể" : "Mở sơ đồ bàn"}
             >
               <LayoutGrid size={20} />
             </button>
@@ -439,14 +469,22 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           <span className="text-2xl font-bold text-blue-600">{formatCurrency(finalTotal)}</span>
         </div>
 
+        {/* Cảnh báo khi Admin đang ở chế độ Tất cả chi nhánh */}
+        {isAllBranchesMode && (
+          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-2">
+            <AlertTriangle size={16} className="text-amber-600 shrink-0" />
+            <span>Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng</span>
+          </div>
+        )}
+
         {/* Action Buttons */}
         <div className="flex gap-2 pt-1">
           <button 
             type="button"
             onClick={handleHoldOrder}
-            disabled={cart.length === 0}
+            disabled={isAllBranchesMode || cart.length === 0}
             className="flex-1 py-3 bg-blue-50/60 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-xs sm:text-sm shadow-xs active:scale-95"
-            title="Lưu tạm hóa đơn hiện tại vào danh sách chờ"
+            title={isAllBranchesMode ? "Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng" : "Lưu tạm hóa đơn hiện tại vào danh sách chờ"}
           >
             <BookmarkPlus size={17} />
             <span>Lưu tạm</span>
@@ -454,16 +492,18 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           <button 
             type="button"
             onClick={handleSendToKitchen}
-            disabled={isSubmitting || cart.length === 0}
+            disabled={isAllBranchesMode || isSubmitting || cart.length === 0}
             className="flex-1 py-3 bg-zinc-100 text-zinc-900 font-bold rounded-xl flex items-center justify-center gap-1.5 hover:bg-zinc-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-xs sm:text-sm active:scale-95"
+            title={isAllBranchesMode ? "Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng" : "Gửi đơn cho bếp"}
           >
             <Send size={16} /> Gửi bếp
           </button>
           <button 
             type="button"
             onClick={handlePaymentClick}
-            disabled={isSubmitting || cart.length === 0}
+            disabled={isAllBranchesMode || isSubmitting || cart.length === 0}
             className="flex-[1.4] py-3 bg-blue-600 text-white font-bold rounded-xl flex items-center justify-center gap-1.5 hover:bg-blue-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-md shadow-blue-600/20 text-xs sm:text-sm active:scale-95"
+            title={isAllBranchesMode ? "Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng" : "Thanh toán đơn hàng"}
           >
             <CreditCard size={16} /> Thanh toán
           </button>
