@@ -15,26 +15,32 @@ classDiagram
     %% Core Entities
     class User
     class Branch
+    class BranchTable
     class Product
     class Order
     class Ingredient
     class Employee
     class Shift
     class Attendance
+    class ReportSnapshot
+    class AiReportCache
     
     %% Relationships
+    Branch "1" *-- "*" BranchTable : has tables
     Branch "1" -- "*" User : has accounts
     Branch "1" -- "*" Employee : employs
     Branch "1" -- "*" Shift : defines
     Branch "1" -- "*" Order : receives
     Branch "1" -- "*" Product : sells
     Branch "1" -- "*" Ingredient : stocks
+    Branch "1" -- "*" ReportSnapshot : summarized in
     
     Order "*" -- "*" Product : contains
     Product "1" -- "*" Ingredient : made of (Recipe)
-    User "1" -- "*" Order : creates (Cashier)
+    User "1" -- "*" Order : creates (Cashier/Admin)
     Employee "1" -- "*" Attendance : logs
     Shift "1" -- "*" Attendance : scheduled in
+    ReportSnapshot .. AiReportCache : analyzed by Gemini AI
 ```
 
 ---
@@ -86,14 +92,19 @@ classDiagram
     class Order {
         +UUID id PK
         +BigInt orderCode
-        +UUID branchId FK
-        +UUID cashierId FK
+        +String branchId FK
+        +String cashierId FK
+        +String createdBy
         +String tableId
         +OrderType orderType
         +OrderStatus status
         +Float totalAmount
         +Float finalAmount
         +Integer discountPercent
+        +String paymentMethod
+        +String cancelReason
+        +String cancelledBy
+        +Date cancelledAt
         +Date createdAt
         +Date updatedAt
     }
@@ -184,9 +195,13 @@ classDiagram
         <<enumeration>>
         WAITING_CONFIRM
         PENDING
+        CONFIRMED
+        PREPARING
         IN_PROGRESS
         COMPLETED
+        PAID
         CANCELLED
+        VOIDED
     }
 
     class OrderItemStatus {
@@ -342,27 +357,36 @@ classDiagram
     }
 
     class Branch {
-        +UUID id PK
+        +String id PK
+        +String code
         +String name
         +String address
         +String phone
+        +String openTime
+        +String closeTime
+        +String wifiName
+        +String wifiPassword
         +Boolean isActive
+        +Date createdAt
+        +Date updatedAt
     }
 
-    class Table {
+    class BranchTable {
         +UUID id PK
-        +UUID branchId FK
-        +String tableName
+        +String branchId FK
+        +String tableNumber
+        +String name
+        +String area
         +Integer capacity
         +TableStatus status
+        +Date createdAt
+        +Date updatedAt
     }
 
     class TableStatus {
         <<enumeration>>
         AVAILABLE
         OCCUPIED
-        RESERVED
-        MAINTENANCE
     }
 
     Category "1" -- "*" Product : groups
@@ -370,8 +394,62 @@ classDiagram
     Product "*" -- "*" Topping : allows
     Product "1" -- "*" BranchProductAvailability : sold at
     Branch "1" -- "*" BranchProductAvailability : configures menu
-    Branch "1" *-- "*" Table : has
-    Table "*" --> "1" TableStatus : is in
+    Branch "1" *-- "*" BranchTable : has
+    BranchTable "*" --> "1" TableStatus : is in
+```
+
+---
+
+### 2.5. Phân hệ Báo cáo Thống kê & Trợ lý AI Google Gemini (Reporting Service)
+
+Quản lý snapshot báo cáo doanh thu/lợi nhuận gộp và cache phân tích thông minh từ Google Gemini API trên cơ sở dữ liệu `reporting_db`:
+
+```mermaid
+classDiagram
+    direction LR
+
+    class ReportSnapshot {
+        +UUID id PK
+        +String branchId
+        +String startDate
+        +String endDate
+        +Decimal netRevenue
+        +Decimal estimatedCogs
+        +Decimal grossProfit
+        +Integer totalOrders
+        +Integer voidedCount
+        +Decimal voidedAmount
+        +Date createdAt
+    }
+
+    class AiReportCache {
+        +UUID id PK
+        +String cacheKey UK
+        +Text summaryContent
+        +Date createdAt
+        +Date updatedAt
+    }
+
+    class ReportingService {
+        +getOverview(query)
+        +getRevenueChart(query)
+        +getPaymentMethods(query)
+        +getTopProducts(query)
+        +getPeakHours(query)
+        +getBranchesComparison(query)
+        +getExportOrders(query)
+    }
+
+    class AiAnalyticsService {
+        +generateAiSummary(req)
+        +chatWithAi(req)
+        -generateWithFallback(client, models, prompt)
+        -buildFallbackSummary(context)
+    }
+
+    ReportingService --> ReportSnapshot : persists
+    AiAnalyticsService --> ReportingService : aggregates context via
+    AiAnalyticsService --> AiReportCache : caches JSON in
 ```
 
 ---
@@ -435,7 +513,7 @@ classDiagram
 | :--- | :--- | :--- |
 | **Auth** | `User` | Tài khoản nhân sự đăng nhập vào hệ thống POS / KDS. Thuộc về một chi nhánh và có một vai trò cụ thể. |
 | **Auth** | `Role` | Enum định nghĩa vai trò RBAC: `ADMIN` (Quản trị viên), `MANAGER` (Quản lý chi nhánh), `CASHIER` (Thu ngân), `KITCHEN` (Đầu bếp), `WAITER` (Nhân viên phục vụ bàn). |
-| **Order** | `Order` | Thực thể đơn hàng cốt lõi. Chứa thông tin tổng tiền tạm tính (`totalAmount`), số tiền thực thu sau chiết khấu (`finalAmount`), tỷ lệ chiết khấu (`discountPercent`), bàn số (`tableId`), thu ngân phụ trách (`cashierId`) và trạng thái vòng đời đơn (`status`: `WAITING_CONFIRM` khi khách vừa đặt qua QR chờ thu ngân duyệt, `PENDING`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`). |
+| **Order** | `Order` | Thực thể đơn hàng cốt lõi. Chứa tổng tiền (`totalAmount`, `finalAmount`), chiết khấu (`discountPercent`), bàn số (`tableId`), người tạo đơn (`createdBy` — phân biệt Admin/Thu ngân/QR), phương thức thanh toán (`paymentMethod`), thông tin hủy/void (`cancelReason`, `cancelledBy`, `cancelledAt`) và trạng thái vòng đời (`WAITING_CONFIRM`, `PENDING`, `CONFIRMED`, `PREPARING`, `IN_PROGRESS`, `COMPLETED`, `PAID`, `CANCELLED`, `VOIDED`). |
 | **Order** | `OrderItem` | Chi tiết món ăn trong đơn, kích cỡ (Size), số lượng, đơn giá và ghi chú riêng của khách hàng. Có trạng thái chế biến riêng (`itemStatus`). |
 | **Order** | `OrderItemTopping` | Các món thêm (trân châu, thạch, phô mai...) gắn kèm với một món ăn cụ thể trong đơn. |
 | **Order** | `Payment` | Giao dịch tài chính gắn với đơn hàng. Lưu trữ phương thức thanh toán (`CASH`, `BANK_TRANSFER`), số tiền khách trả và thời điểm hoàn tất. |
@@ -447,7 +525,11 @@ classDiagram
 | **Inventory**| `Ingredient` | Danh mục nguyên vật liệu thô (Trà, sữa tươi, hạt cà phê, đường, bột kem béo...). |
 | **Inventory**| `BranchStock` | Quản lý khối lượng tồn kho thực tế của nguyên liệu tại từng chi nhánh cùng mức tồn kho an toàn (`minThreshold`). |
 | **Inventory**| `Recipe` | Bộ định lượng công thức pha chế cho từng món ăn tương ứng theo từng kích thước (Size). |
-| **Inventory**| `StockTransaction`| Sổ cái ghi log biến động kho (Nhập hàng, Tự động trừ kho khi đơn bán hoàn tất, Xuất kho hủy hỏng). |
+| **Inventory**| `StockTransaction`| Sổ cái ghi log biến động kho (Nhập hàng, Tự động trừ kho khi đơn bán hoàn tất, Hoàn kho khi Hủy/Void, Điều chỉnh thủ công). |
+| **Branch** | `Branch` | Thông tin chi nhánh trong chuỗi (`code` như `CN01`, `name`, `address`, `phone`, `openTime`, `closeTime`, `wifiName`, `wifiPassword`, `isActive`). Đồng bộ trực tiếp lên hóa đơn in (`Receipt.tsx`), mã QR và Branch Switcher. |
+| **Branch** | `BranchTable` | Danh sách bàn ăn thuộc từng chi nhánh (`branchId`, `tableNumber`, `name`, `area`, `capacity`, `status`: `AVAILABLE` / `OCCUPIED`), dùng để hiển thị sơ đồ bàn động và sinh mã QR gọi món. |
+| **Reporting** | `ReportSnapshot` | Lưu vết các bản tổng hợp doanh thu thực thu, giá vốn BOM (`estimatedCogs`), lợi nhuận gộp (`grossProfit`), tổng số đơn và số liệu hủy/void theo kỳ lọc trên `reporting_db`. |
+| **Reporting / AI** | `AiReportCache` | Lưu cache JSON kết quả phân tích của Google Gemini API theo `cacheKey` gắn kèm chữ ký dữ liệu thực tế (6 giờ) để tối ưu độ trễ và tiết kiệm quota API. |
 | **Product** | `Category` | Danh mục phân loại thực đơn (`id` dạng `'C1'..'C4'`, `name`, `icon`, `displayOrder`) lưu trong `product_db`. |
 | **Product** | `Topping` | Danh mục món thêm (`id` dạng `'T1'..'T8'`, `name`, `price`, `isAvailable`) lưu trong `product_db`. |
 | **Product** | `Product` | Món ăn hoặc đồ uống trưng bày trên thực đơn điện tử (`id` dạng `'P1'..'P26'`, `categoryId`, `name`, `description`, `basePrice`, `imageUrl` lưu đường dẫn `secure_url` trên Cloudinary `pos_n70/products`, cùng 2 cột JSONB `sizes` và `availableToppings`). |
