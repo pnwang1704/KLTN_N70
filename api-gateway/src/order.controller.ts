@@ -1,5 +1,6 @@
-import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, Inject, Req } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, Inject, Req, BadRequestException } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
+import { JwtService } from '@nestjs/jwt';
 import { Roles } from './common/decorators/roles.decorator';
 import { Public } from './common/decorators/public.decorator';
 import { CreateOrderDto, ProcessPaymentDto, UpdateItemStatusDto } from './dto/order.dto';
@@ -8,12 +9,50 @@ import { CreateOrderDto, ProcessPaymentDto, UpdateItemStatusDto } from './dto/or
 export class OrderController {
   constructor(
     @Inject('ORDER_SERVICE') private readonly orderClient: ClientProxy,
+    private readonly jwtService: JwtService,
   ) {}
 
   @Public()
   @Post()
-  createOrder(@Body() dto: CreateOrderDto) {
-    return this.orderClient.send('create_order', dto);
+  createOrder(@Body() dto: CreateOrderDto, @Req() req: any) {
+    const normalizedBranchId = String(dto?.branchId ?? '').trim();
+    if (
+      !normalizedBranchId ||
+      normalizedBranchId.toUpperCase() === 'ALL' ||
+      normalizedBranchId.toLowerCase() === 'null' ||
+      normalizedBranchId.toLowerCase() === 'undefined'
+    ) {
+      throw new BadRequestException(
+        'Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng (branchId không hợp lệ).',
+      );
+    }
+
+    let resolvedUser: any = req?.user || null;
+    if (!resolvedUser) {
+      const authHeader = req?.headers?.authorization;
+      if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+        try {
+          resolvedUser = this.jwtService.verify(authHeader.slice(7));
+        } catch {
+          // Ignore invalid/expired token for public QR orders
+        }
+      }
+    }
+
+    const createdBy =
+      dto.createdBy ||
+      (resolvedUser
+        ? `${resolvedUser.username || resolvedUser.fullName || resolvedUser.sub} (${resolvedUser.role || 'STAFF'})`
+        : dto.source === 'QR'
+          ? 'CUSTOMER_QR'
+          : dto.cashierId || 'POS_STAFF');
+
+    return this.orderClient.send('create_order', {
+      ...dto,
+      branchId: normalizedBranchId,
+      cashierId: dto.cashierId || resolvedUser?.sub || resolvedUser?.id,
+      createdBy,
+    });
   }
 
   @Roles('CASHIER', 'ADMIN', 'MANAGER')

@@ -40,6 +40,22 @@ export class OrderService {
     const { items, paymentMethod, source, ...orderData } = createOrderDto;
     const isQrOrder = source === 'QR';
 
+    const normalizedBranchId = String(orderData.branchId ?? '').trim();
+    if (
+      !normalizedBranchId ||
+      normalizedBranchId.toUpperCase() === 'ALL' ||
+      normalizedBranchId.toLowerCase() === 'null' ||
+      normalizedBranchId.toLowerCase() === 'undefined'
+    ) {
+      throw new BadRequestException(
+        'Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng (branchId không hợp lệ).',
+      );
+    }
+    orderData.branchId = normalizedBranchId;
+    orderData.createdBy =
+      (orderData.createdBy && String(orderData.createdBy).trim()) ||
+      (isQrOrder ? 'CUSTOMER_QR' : orderData.cashierId || 'POS_STAFF');
+
     if (isQrOrder) {
       // 1. Kiểm tra chi nhánh có ca làm việc nào đang kích hoạt không
       const totalShifts = await this.shiftRepository.count();

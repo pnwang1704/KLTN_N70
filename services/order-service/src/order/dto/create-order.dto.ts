@@ -1,4 +1,4 @@
-import { IsString, IsNumber, IsOptional, IsEnum, IsArray, ValidateNested } from 'class-validator';
+import { IsString, IsNotEmpty, IsNumber, IsOptional, IsEnum, IsArray, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { OrderType } from '../entities/order.entity';
 import { PaymentMethod } from '../entities/payment.entity';
@@ -47,6 +47,7 @@ class OrderItemDto {
 
 export class CreateOrderDto {
   @IsString()
+  @IsNotEmpty({ message: 'Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng' })
   branchId: string;
 
   @IsOptional()
@@ -74,6 +75,10 @@ export class CreateOrderDto {
   @IsOptional()
   @IsString()
   cashierId?: string;
+
+  @IsOptional()
+  @IsString()
+  createdBy?: string;
 
   @IsOptional()
   @IsNumber()
