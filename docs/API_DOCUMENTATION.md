@@ -646,7 +646,7 @@ Tất cả các endpoint `GET` hỗ trợ tham số lọc: `?branchId=ALL|<id>&s
 | `GET` | `/reports/peak-hours` | Thống kê lượng đơn hàng và doanh thu theo từng khung giờ từ `06h-07h` đến `23h-24h`. |
 | `GET` | `/reports/branches-comparison` | So sánh doanh thu, lợi nhuận gộp, số đơn, AOV, số đơn hủy và tỷ lệ hủy (`cancelRate`) giữa các chi nhánh. |
 | `GET` | `/reports/export-orders` | Trả về danh sách chi tiết đơn hàng (kèm giá vốn & lợi nhuận) để `pos-web` xuất file Excel `.xlsx`. |
-| `POST` | `/reports/ai-summary` | Body: `{ branchId, startDate, endDate, forceRefresh? }`. Gọi Google Gemini (`@google/genai`) phân tích số liệu kỳ lọc, trả về `{ overview, highlights[], warnings[], actionableTips[], source, model }`. Cache kết quả 6 giờ trong bảng `ai_report_cache`. |
+| `POST` | `/reports/ai-summary` | Body: `{ branchId, startDate, endDate, forceRefresh? }`. Gọi Google Gemini (`@google/genai`) phân tích số liệu kỳ lọc, trả về `{ overview, highlights[], warnings[], actionableTips[], source, model }`. Cache kết quả 6 giờ trong bảng `ai_report_cache` theo khóa kèm chữ ký dữ liệu thực tế (tự động làm mới khi có đơn/chi nhánh mới). |
 | `POST` | `/reports/ai-chat` | Body: `{ question, branchId, startDate, endDate, history? }`. Trợ lý AI Copilot đính kèm toàn bộ ngữ cảnh số liệu kỳ lọc để trả lời câu hỏi của chủ quán bằng tiếng Việt có dẫn chứng con số cụ thể. |
 
 ---
