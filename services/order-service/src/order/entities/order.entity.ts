@@ -34,6 +34,9 @@ export class Order {
   @Column({ nullable: true })
   cashierId: string;
 
+  @Column({ type: 'varchar', nullable: true })
+  createdBy: string;
+
   @Column({ type: 'bigint', nullable: true })
   orderCode: number;
 

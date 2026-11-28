@@ -171,15 +171,31 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Right Section: Branch Switcher, Kiosk Button, Connection, Notifications, Logout */}
         <div className="flex items-center gap-2.5">
           {/* Branch Switcher */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-50/90 border border-indigo-200 rounded-xl text-xs font-bold text-indigo-900 shadow-2xs">
-            <Building2 size={14} className="text-indigo-600 shrink-0" />
+          <div
+            className={cn(
+              "flex items-center gap-1.5 px-2.5 py-1.5 border rounded-xl text-xs font-bold shadow-2xs",
+              String(activeBranchId).toUpperCase() === 'ALL'
+                ? "bg-amber-50 border-amber-300 text-amber-900"
+                : "bg-indigo-50/90 border-indigo-200 text-indigo-900"
+            )}
+          >
+            <Building2
+              size={14}
+              className={cn(
+                "shrink-0",
+                String(activeBranchId).toUpperCase() === 'ALL' ? "text-amber-600" : "text-indigo-600"
+              )}
+            />
             {canSwitchBranch && branches.length > 0 && onChangeBranch ? (
               <select
                 value={String(activeBranchId)}
                 onChange={(e) => onChangeBranch(e.target.value)}
                 aria-label="Chọn chi nhánh làm việc"
-                className="bg-transparent text-xs font-bold text-indigo-900 focus:outline-none cursor-pointer pr-1 max-w-[190px] truncate"
+                className="bg-transparent text-xs font-bold focus:outline-none cursor-pointer pr-1 max-w-[205px] truncate"
               >
+                {user?.role === 'ADMIN' && (
+                  <option value="ALL">🌐 Tất cả chi nhánh</option>
+                )}
                 {branches.map((b) => (
                   <option key={b.id} value={String(b.id)}>
                     {b.code ? `${b.code} - ` : ''}{b.name}
@@ -188,7 +204,9 @@ export const Header: React.FC<HeaderProps> = ({
               </select>
             ) : (
               <span className="max-w-[170px] truncate">
-                {activeBranch?.name || `Chi nhánh ${activeBranchId}`}
+                {String(activeBranchId).toUpperCase() === 'ALL'
+                  ? 'Tất cả chi nhánh'
+                  : activeBranch?.name || `Chi nhánh ${activeBranchId}`}
               </span>
             )}
           </div>
@@ -327,7 +345,9 @@ export const Header: React.FC<HeaderProps> = ({
                     {user?.fullName || user?.username || 'Thu ngân'}
                   </h2>
                   <p className="text-xs text-blue-100 font-medium truncate mt-0.5">
-                    {activeBranch?.name || `Chi nhánh ${activeBranchId || 1}`}
+                    {String(activeBranchId).toUpperCase() === 'ALL'
+                      ? 'Tất cả chi nhánh (Toàn chuỗi)'
+                      : activeBranch?.name || `Chi nhánh ${activeBranchId || 1}`}
                   </p>
                 </div>
               </div>
