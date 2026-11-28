@@ -77,7 +77,7 @@ export class ReportingService {
 
   private async fetchBranches(): Promise<Array<{ id: string; code: string; name: string }>> {
     const res = await firstValueFrom(
-      this.branchClient.send('get_branches', {}).pipe(
+      this.branchClient.send({ cmd: 'get_branches' }, {}).pipe(
         timeout(5000),
         catchError((err) => {
           this.logger.warn(`Fallback branches due to RPC error: ${err?.message}`);

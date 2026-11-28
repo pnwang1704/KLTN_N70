@@ -196,7 +196,8 @@ export class AiAnalyticsService {
 
   async generateAiSummary(req: AiSummaryRequest): Promise<AiSummaryResult> {
     const context = await this.gatherReportContext(req);
-    const cacheKey = `${context.filter.branchId}_${context.filter.startDate}_${context.filter.endDate}`;
+    const branchCount = (context.branchesComparison || []).length;
+    const cacheKey = `${context.filter.branchId}_${context.filter.startDate}_${context.filter.endDate}_b${branchCount}_o${context.overview.totalOrders}_r${context.overview.netRevenue}_v${context.overview.voidedCount}`;
 
     if (!req.forceRefresh) {
       try {
