@@ -15,6 +15,7 @@ import { ProcessPaymentDto } from './dto/process-payment.dto';
 import { CreateExpenseDto } from './dto/create-expense.dto';
 import { EventsGateway } from '../events/events.gateway';
 import { VoucherService } from '../voucher/voucher.service';
+import { CustomerService } from '../customer/customer.service';
 
 @Injectable()
 export class OrderService {
@@ -35,6 +36,7 @@ export class OrderService {
     private employeeRepository: Repository<Employee>,
     private eventsGateway: EventsGateway,
     private voucherService: VoucherService,
+    private customerService: CustomerService,
     @Inject('INVENTORY_SERVICE') private inventoryClient: ClientProxy,
   ) {}
 
@@ -92,6 +94,16 @@ export class OrderService {
           );
         }
       }
+    }
+
+    // Bảo vệ sở hữu Voucher cá nhân và điều kiện áp mã ngay tại tầng Backend khi tạo đơn
+    if (orderData.voucherCode) {
+      await this.voucherService.validateVoucher(
+        orderData.voucherCode,
+        Number(orderData.totalAmount || 0),
+        orderData.branchId,
+        orderData.customerId,
+      );
     }
 
     const order = this.orderRepository.create({
@@ -358,8 +370,33 @@ export class OrderService {
     if (processPaymentDto.cashierId) {
       order.cashierId = processPaymentDto.cashierId;
     }
+    if (processPaymentDto.customerId) {
+      order.customerId = processPaymentDto.customerId;
+    }
+    if (processPaymentDto.customerPhone) {
+      order.customerPhone = processPaymentDto.customerPhone;
+    }
 
     const savedOrder = await this.orderRepository.save(order);
+
+    // Tự động tích điểm thành viên nếu đơn có gắn khách hàng
+    if (savedOrder.customerId || savedOrder.customerPhone) {
+      const earnRes = await this.customerService
+        .earnPointsForOrder({
+          customerId: savedOrder.customerId,
+          customerPhone: savedOrder.customerPhone,
+          orderId: savedOrder.id,
+          orderCode: savedOrder.orderCode,
+          amountPaid: Number(savedOrder.finalAmount ?? savedOrder.totalAmount ?? 0),
+        })
+        .catch(() => null);
+      if (earnRes && earnRes.earnedPoints > 0) {
+        savedOrder.pointsEarned = earnRes.earnedPoints;
+        savedOrder.customerId = earnRes.customer.id;
+        savedOrder.customerPhone = earnRes.customer.phone;
+        await this.orderRepository.save(savedOrder);
+      }
+    }
 
     // Emit event to inventory service via RabbitMQ
     const payload = {
@@ -556,8 +593,10 @@ export class OrderService {
     paymentMethod: any;
     amountPaid: number;
     cashierId?: string;
-  }): Promise<{ success: boolean; completedOrderIds: string[] }> {
-    const { branchId, tableId, orderIds, paymentMethod, amountPaid, cashierId } = payload;
+    customerId?: string;
+    customerPhone?: string;
+  }): Promise<{ success: boolean; completedOrderIds: string[]; pointsEarned?: number }> {
+    const { branchId, tableId, orderIds, paymentMethod, amountPaid, cashierId, customerId, customerPhone } = payload;
 
     let orders: Order[] = [];
     if (orderIds && orderIds.length > 0) {
@@ -644,8 +683,34 @@ export class OrderService {
       if (cashierId) {
         updatedPrimaryOrder.cashierId = cashierId;
       }
+      const resolvedCustId =
+        customerId || orders.find((o) => o.customerId)?.customerId || undefined;
+      const resolvedCustPhone =
+        customerPhone || orders.find((o) => o.customerPhone)?.customerPhone || undefined;
+      if (resolvedCustId) updatedPrimaryOrder.customerId = resolvedCustId;
+      if (resolvedCustPhone) updatedPrimaryOrder.customerPhone = resolvedCustPhone;
 
       await this.orderRepository.save(updatedPrimaryOrder);
+
+      let pointsEarned = 0;
+      if (updatedPrimaryOrder.customerId || updatedPrimaryOrder.customerPhone) {
+        const earnRes = await this.customerService
+          .earnPointsForOrder({
+            customerId: updatedPrimaryOrder.customerId,
+            customerPhone: updatedPrimaryOrder.customerPhone,
+            orderId: updatedPrimaryOrder.id,
+            orderCode: updatedPrimaryOrder.orderCode,
+            amountPaid: Number(updatedPrimaryOrder.finalAmount ?? updatedPrimaryOrder.totalAmount ?? 0),
+          })
+          .catch(() => null);
+        if (earnRes && earnRes.earnedPoints > 0) {
+          pointsEarned = earnRes.earnedPoints;
+          updatedPrimaryOrder.pointsEarned = pointsEarned;
+          updatedPrimaryOrder.customerId = earnRes.customer.id;
+          updatedPrimaryOrder.customerPhone = earnRes.customer.phone;
+          await this.orderRepository.save(updatedPrimaryOrder);
+        }
+      }
 
       // Emit event to inventory service via RabbitMQ
       const invPayload = {
@@ -679,7 +744,7 @@ export class OrderService {
         orderIds: [updatedPrimaryOrder.id],
       });
 
-      return { success: true, completedOrderIds: [updatedPrimaryOrder.id] };
+      return { success: true, completedOrderIds: [updatedPrimaryOrder.id], pointsEarned };
     }
 
     // Single order case
@@ -699,8 +764,30 @@ export class OrderService {
     if (cashierId) {
       order.cashierId = cashierId;
     }
+    if (customerId) order.customerId = customerId;
+    if (customerPhone) order.customerPhone = customerPhone;
 
     await this.orderRepository.save(order);
+
+    let singlePointsEarned = 0;
+    if (order.customerId || order.customerPhone) {
+      const earnRes = await this.customerService
+        .earnPointsForOrder({
+          customerId: order.customerId,
+          customerPhone: order.customerPhone,
+          orderId: order.id,
+          orderCode: order.orderCode,
+          amountPaid: Number(order.finalAmount ?? order.totalAmount ?? 0),
+        })
+        .catch(() => null);
+      if (earnRes && earnRes.earnedPoints > 0) {
+        singlePointsEarned = earnRes.earnedPoints;
+        order.pointsEarned = singlePointsEarned;
+        order.customerId = earnRes.customer.id;
+        order.customerPhone = earnRes.customer.phone;
+        await this.orderRepository.save(order);
+      }
+    }
 
     // Emit event to inventory service via RabbitMQ
     const invPayload = {
@@ -734,7 +821,7 @@ export class OrderService {
       orderIds: [order.id],
     });
 
-    return { success: true, completedOrderIds: [order.id] };
+    return { success: true, completedOrderIds: [order.id], pointsEarned: singlePointsEarned };
   }
 
   async createExpense(createExpenseDto: CreateExpenseDto): Promise<Expense> {
@@ -1115,6 +1202,20 @@ export class OrderService {
       await this.voucherService.decrementUsage(savedOrder.voucherCode).catch(() => {});
     }
 
+    // Tự động thu hồi điểm thành viên đã tích nếu hóa đơn bị Void
+    if (savedOrder.customerId || savedOrder.customerPhone || Number(savedOrder.pointsEarned) > 0) {
+      await this.customerService
+        .revokePointsForOrder({
+          orderId: savedOrder.id,
+          orderCode: savedOrder.orderCode,
+          amountPaid: Number(savedOrder.finalAmount ?? savedOrder.totalAmount ?? 0),
+          reason: savedOrder.cancelReason,
+          customerId: savedOrder.customerId,
+          customerPhone: savedOrder.customerPhone,
+        })
+        .catch(() => {});
+    }
+
     // Phát sự kiện hoàn trả tồn kho (ORDER_RESTORE) sang inventory-service
     this.inventoryClient.emit('order.restore_stock', {
       orderId: savedOrder.id,
@@ -1208,6 +1309,20 @@ export class OrderService {
 
     if (savedOrder.voucherCode) {
       await this.voucherService.decrementUsage(savedOrder.voucherCode).catch(() => {});
+    }
+
+    // Tự động thu hồi điểm thành viên đã tích nếu hóa đơn bị Void
+    if (savedOrder.customerId || savedOrder.customerPhone || Number(savedOrder.pointsEarned) > 0) {
+      await this.customerService
+        .revokePointsForOrder({
+          orderId: savedOrder.id,
+          orderCode: savedOrder.orderCode,
+          amountPaid: Number(savedOrder.finalAmount ?? savedOrder.totalAmount ?? 0),
+          reason: savedOrder.cancelReason,
+          customerId: savedOrder.customerId,
+          customerPhone: savedOrder.customerPhone,
+        })
+        .catch(() => {});
     }
 
     // Phát sự kiện hoàn trả tồn kho (ORDER_RESTORE) sang inventory-service khi Void Bill

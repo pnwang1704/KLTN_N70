@@ -66,6 +66,15 @@ export class Order {
   @Column({ type: 'varchar', length: 50, nullable: true })
   voucherCode: string;
 
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  customerId: string;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  customerPhone: string;
+
+  @Column({ type: 'int', default: 0, nullable: true })
+  pointsEarned: number;
+
   @Column({ type: 'varchar', nullable: true })
   paymentMethod: string;
 
