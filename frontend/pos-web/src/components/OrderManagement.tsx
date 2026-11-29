@@ -32,8 +32,6 @@ import {
 } from '../lib/utils';
 import { Receipt as PrintableReceipt } from './Receipt';
 import type { ShiftSession } from './ShiftSelectModal';
-import { mockProducts } from '../data/mockData';
-import type { Product } from '../types';
 
 interface OrderManagementProps {
   branchId: string;
@@ -67,7 +65,6 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'ACTIVE' | 'PAID'>('ACTIVE');
   const [orders, setOrders] = useState<any[]>([]);
-  const [products, setProducts] = useState<Product[]>(mockProducts);
   const [isLoading, setIsLoading] = useState(false);
   const [onlyCurrentShift, setOnlyCurrentShift] = useState<boolean>(false);
   const [selectedTableFilter, setSelectedTableFilter] = useState<string>(
@@ -81,7 +78,6 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({
   const [editOrderType, setEditOrderType] = useState<'AT_TABLE' | 'TAKE_AWAY'>('AT_TABLE');
   const [editItems, setEditItems] = useState<any[]>([]);
   const [editReason, setEditReason] = useState<string>('');
-  const [selectedAddProductId, setSelectedAddProductId] = useState<string>('');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   // State cho Hủy đơn chưa thanh toán (Cancel Unpaid Order Modal)
@@ -118,31 +114,6 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({
       setSelectedTableFilter(initialTableIdFilter);
     }
   }, [initialTableIdFilter]);
-
-  // Tải danh sách món ăn để hỗ trợ "Thêm món" khi sửa đơn
-  useEffect(() => {
-    api
-      .get('/products')
-      .then((res) => {
-        if (Array.isArray(res.data) && res.data.length > 0) {
-          setProducts(
-            res.data.map((p: any) => ({
-              id: String(p.id),
-              categoryId: String(p.categoryId),
-              name: p.name,
-              description: p.description || '',
-              basePrice: Number(p.basePrice) || 0,
-              imageUrl: p.imageUrl || '',
-              sizes: Array.isArray(p.sizes) ? p.sizes : [],
-              availableToppings: Array.isArray(p.availableToppings)
-                ? p.availableToppings
-                : [],
-            })),
-          );
-        }
-      })
-      .catch(() => {});
-  }, []);
 
   const fetchOrders = useCallback(async () => {
     setIsLoading(true);
@@ -294,7 +265,6 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({
         toppings: Array.isArray(it.toppings) ? it.toppings : [],
       })),
     );
-    setSelectedAddProductId(products[0]?.id || '');
   };
 
   const handleChangeEditItemQty = (idx: number, delta: number) => {
@@ -315,23 +285,6 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({
     setEditItems((prev) =>
       prev.map((it, i) => (i === idx ? { ...it, note } : it)),
     );
-  };
-
-  const handleAddProductToEditOrder = () => {
-    const prod = products.find((p) => p.id === selectedAddProductId);
-    if (!prod) return;
-    setEditItems((prev) => [
-      ...prev,
-      {
-        productId: prod.id,
-        productName: prod.name,
-        size: prod.sizes?.[0]?.id || 'M',
-        quantity: 1,
-        unitPrice: Number(prod.basePrice || 0),
-        note: '',
-        toppings: [],
-      },
-    ]);
   };
 
   const calculateEditOrderTotal = () => {
@@ -1139,28 +1092,6 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({
                     </select>
                   </div>
                 )}
-              </div>
-
-              {/* Thêm món nhanh vào đơn */}
-              <div className="flex items-center gap-2 p-3 bg-blue-50/60 border border-blue-200 rounded-2xl">
-                <select
-                  value={selectedAddProductId}
-                  onChange={(e) => setSelectedAddProductId(e.target.value)}
-                  className="flex-1 px-3 py-2 bg-white border border-zinc-300 rounded-xl text-xs font-semibold"
-                >
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} — {formatCurrency(p.basePrice)}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={handleAddProductToEditOrder}
-                  className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                >
-                  <Plus size={14} /> Thêm món
-                </button>
               </div>
 
               {/* Danh sách các món trong đơn */}
