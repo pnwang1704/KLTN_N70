@@ -1108,22 +1108,15 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({
                 );
               })()}
 
-              {/* Đổi loại đơn & Số bàn */}
+              {/* Thông tin hình thức phục vụ (chỉ đọc) & Chuyển bàn */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-zinc-50 rounded-2xl border border-zinc-200">
                 <div>
                   <label className="block text-[11px] font-bold uppercase text-zinc-500 mb-1">
                     Hình thức phục vụ
                   </label>
-                  <select
-                    value={editOrderType}
-                    onChange={(e) =>
-                      setEditOrderType(e.target.value as 'AT_TABLE' | 'TAKE_AWAY')
-                    }
-                    className="w-full px-3 py-2 bg-white border border-zinc-300 rounded-xl text-xs font-bold"
-                  >
-                    <option value="AT_TABLE">Phục vụ tại bàn</option>
-                    <option value="TAKE_AWAY">Khách mang về</option>
-                  </select>
+                  <div className="w-full px-3 py-2 bg-zinc-100 border border-zinc-200 rounded-xl text-xs font-bold text-zinc-700">
+                    {editOrderType === 'AT_TABLE' ? 'Phục vụ tại bàn' : 'Khách mang về'}
+                  </div>
                 </div>
 
                 {editOrderType === 'AT_TABLE' && (
