@@ -15,6 +15,7 @@ import { ProductController } from './product.controller';
 import { BranchController } from './branch.controller';
 import { ReportController } from './report.controller';
 import { VoucherController } from './voucher.controller';
+import { CustomerController } from './customer.controller';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { ClientsModule, Transport } from '@nestjs/microservices';
@@ -108,6 +109,7 @@ import { ClientsModule, Transport } from '@nestjs/microservices';
     BranchController,
     ReportController,
     VoucherController,
+    CustomerController,
   ],
   providers: [
     AppService,
