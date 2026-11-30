@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { io, Socket } from 'socket.io-client';
+import api from '../lib/axios';
 import type { Order } from '../types';
 
 const SOCKET_URL =
@@ -14,7 +15,31 @@ export const useSocket = (branchId: string) => {
 
   useEffect(() => {
     if (!branchId) return;
+    let mounted = true;
+    const cleanBranchId = String(branchId).replace(/^branch_/, '');
     setOrders([]);
+
+    const loadActiveKitchenOrders = async () => {
+      try {
+        const res = await api.get(`/orders/active?branchId=${encodeURIComponent(cleanBranchId)}`);
+        if (!mounted || !Array.isArray(res.data)) return;
+        const activeKitchenOrders = res.data.filter((o: any) => {
+          const st = String(o?.status || '').toUpperCase();
+          if (st === 'WAITING_CONFIRM' || st === 'CANCELLED' || st === 'VOIDED') {
+            return false;
+          }
+          const items = Array.isArray(o?.items) ? o.items : [];
+          if (items.length === 0) return false;
+          // Chỉ hiển thị trên KDS các phiếu vẫn còn ít nhất 1 món chưa hoàn thành
+          return items.some((it: any) => String(it?.itemStatus || 'PENDING').toUpperCase() !== 'COMPLETED');
+        });
+        setOrders(activeKitchenOrders);
+      } catch (err) {
+        console.warn('KDS could not load active orders on init:', err);
+      }
+    };
+
+    loadActiveKitchenOrders();
 
     const newSocket = io(SOCKET_URL, {
       transports: ['websocket', 'polling'],
@@ -22,7 +47,8 @@ export const useSocket = (branchId: string) => {
     
     newSocket.on('connect', () => {
       setIsConnected(true);
-      newSocket.emit('joinBranchRoom', `branch_${String(branchId).replace(/^branch_/, '')}`);
+      newSocket.emit('joinBranchRoom', `branch_${cleanBranchId}`);
+      loadActiveKitchenOrders();
     });
 
     newSocket.on('disconnect', () => {
@@ -67,6 +93,7 @@ export const useSocket = (branchId: string) => {
     setSocket(newSocket);
 
     return () => {
+      mounted = false;
       newSocket.disconnect();
     };
   }, [branchId]);
