@@ -100,6 +100,18 @@ export class CreateOrderDto {
 
   @IsOptional()
   @IsString()
+  voucherCode?: string;
+
+  @IsOptional()
+  @IsString()
+  customerId?: string;
+
+  @IsOptional()
+  @IsString()
+  customerPhone?: string;
+
+  @IsOptional()
+  @IsString()
   source?: string;
 }
 
@@ -117,6 +129,14 @@ export class ProcessPaymentDto {
   @IsOptional()
   @IsNumber()
   finalAmount?: number;
+
+  @IsOptional()
+  @IsString()
+  customerId?: string;
+
+  @IsOptional()
+  @IsString()
+  customerPhone?: string;
 }
 
 export class UpdateItemStatusDto {
