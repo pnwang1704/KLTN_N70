@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useCart } from '../context/CartContext';
 import { useHeldOrders } from '../context/HeldOrdersContext';
 import { formatCurrency, cn } from '../lib/utils';
-import { Trash2, Send, CreditCard, LayoutGrid, Tag, BookmarkPlus, AlertTriangle, Ticket, X } from 'lucide-react';
+import { Trash2, Send, CreditCard, LayoutGrid, Tag, BookmarkPlus, AlertTriangle, Ticket, X, UserCheck, UserPlus } from 'lucide-react';
 import api from '../lib/axios';
 import { TableMap } from './TableMap';
 import { SuccessModal, ErrorModal, WarningModal } from './ui/Modals';
@@ -55,9 +55,27 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
     discountAmount: number;
     discountPercent: number;
     minOrderAmount: number;
+    customerId?: string | null;
   } | null>(null);
   const [voucherError, setVoucherError] = useState<string | null>(null);
   const [isValidatingVoucher, setIsValidatingVoucher] = useState(false);
+
+  // Khách hàng thành viên (Tích điểm)
+  const [customerPhoneInput, setCustomerPhoneInput] = useState<string>('');
+  const [selectedCustomer, setSelectedCustomer] = useState<{
+    id: string;
+    phone: string;
+    fullName: string;
+    note?: string | null;
+    totalPoints: number;
+    tierName: string;
+    tierMultiplier: number;
+    tierColor: string;
+  } | null>(null);
+  const [customerLookupMsg, setCustomerLookupMsg] = useState<string | null>(null);
+  const [isLookingUpCustomer, setIsLookingUpCustomer] = useState(false);
+  const [quickCustName, setQuickCustName] = useState('');
+  const [showQuickRegister, setShowQuickRegister] = useState(false);
   const [availableVouchers, setAvailableVouchers] = useState<
     Array<{
       id: string;
@@ -69,6 +87,8 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       minOrderAmount: number;
       maxUses?: number | null;
       usedCount: number;
+      customerId?: string | null;
+      customerPhone?: string | null;
       expiresAt?: string | null;
       isActive: boolean;
     }>
@@ -76,10 +96,14 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
 
   useEffect(() => {
     let mounted = true;
+    const params = new URLSearchParams();
     const targetBranch =
       branchId && String(branchId).toUpperCase() !== 'ALL' ? String(branchId) : '';
+    if (targetBranch) params.set('branchId', targetBranch);
+    if (selectedCustomer?.id) params.set('customerId', selectedCustomer.id);
+    const qs = params.toString();
     api
-      .get(targetBranch ? `/vouchers?branchId=${encodeURIComponent(targetBranch)}` : '/vouchers')
+      .get(qs ? `/vouchers?${qs}` : '/vouchers')
       .then((res) => {
         if (!mounted || !Array.isArray(res.data)) return;
         const now = new Date();
@@ -95,7 +119,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
     return () => {
       mounted = false;
     };
-  }, [branchId]);
+  }, [branchId, selectedCustomer?.id]);
 
   const isAllBranchesMode =
     !branchId ||
@@ -129,6 +153,10 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       setVoucherInput('');
       setAppliedVoucher(null);
       setVoucherError(null);
+      setSelectedCustomer(null);
+      setCustomerPhoneInput('');
+      setCustomerLookupMsg(null);
+      setShowQuickRegister(false);
     }
   }, [cart.length]);
 
@@ -140,6 +168,55 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       );
     }
   }, [subtotal, appliedVoucher]);
+
+  const handleLookupCustomer = async () => {
+    const digits = customerPhoneInput.replace(/[^\d]/g, '').trim();
+    if (!digits || digits.length < 9) {
+      setCustomerLookupMsg('Nhập SĐT hợp lệ (9–11 số)');
+      return;
+    }
+    setIsLookingUpCustomer(true);
+    setCustomerLookupMsg(null);
+    setShowQuickRegister(false);
+    try {
+      const res = await api.get(`/customers/lookup?phone=${encodeURIComponent(digits)}`);
+      if (res.data && res.data.id) {
+        setSelectedCustomer(res.data);
+        setCustomerPhoneInput(res.data.phone);
+      } else {
+        setSelectedCustomer(null);
+        setShowQuickRegister(true);
+        setCustomerLookupMsg('Chưa có SĐT này — nhập tên để đăng ký nhanh:');
+      }
+    } catch {
+      setSelectedCustomer(null);
+      setShowQuickRegister(true);
+      setCustomerLookupMsg('Chưa có SĐT này — nhập tên để đăng ký nhanh:');
+    } finally {
+      setIsLookingUpCustomer(false);
+    }
+  };
+
+  const handleQuickRegisterCustomer = async () => {
+    const digits = customerPhoneInput.replace(/[^\d]/g, '').trim();
+    if (!digits || !quickCustName.trim()) return;
+    setIsLookingUpCustomer(true);
+    try {
+      const res = await api.post('/customers', {
+        phone: digits,
+        fullName: quickCustName.trim(),
+        registeredBranchId: String(branchId || '1'),
+      });
+      setSelectedCustomer(res.data);
+      setQuickCustName('');
+      setShowQuickRegister(false);
+      setCustomerLookupMsg(null);
+    } catch (err: any) {
+      setCustomerLookupMsg(err?.response?.data?.message || 'Đăng ký thất bại');
+    } finally {
+      setIsLookingUpCustomer(false);
+    }
+  };
 
   const handleApplyVoucher = async (overrideCode?: string) => {
     const code = (overrideCode ?? voucherInput).trim().toUpperCase();
@@ -156,6 +233,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         code,
         subtotal,
         branchId: String(branchId || '1'),
+        customerId: selectedCustomer?.id || undefined,
       });
       const data = res.data;
       setAppliedVoucher({
@@ -164,6 +242,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         discountAmount: Number(data.discountAmount || 0),
         discountPercent: Number(data.discountPercent || 0),
         minOrderAmount: Number(data.voucher.minOrderAmount || 0),
+        customerId: data.voucher.customerId || null,
       });
       setDiscountInput('');
     } catch (err: any) {
@@ -243,6 +322,8 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         finalAmount: finalTotal,
         discountPercent,
         voucherCode: appliedVoucher?.code,
+        customerId: selectedCustomer?.id,
+        customerPhone: selectedCustomer?.phone,
         items: cart.map(item => ({
           productId: item.productId,
           productName: item.productName,
@@ -319,6 +400,8 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       finalAmount: finalTotal,
       discountPercent,
       voucherCode: appliedVoucher?.code,
+      customerId: selectedCustomer?.id,
+      customerPhone: selectedCustomer?.phone,
       items: cart.map(item => ({
         productId: item.productId,
         productName: item.productName,
@@ -467,6 +550,104 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           <span className="font-semibold text-zinc-900">{formatCurrency(subtotal)}</span>
         </div>
 
+        {/* Khối Khách hàng thành viên (Tích điểm) */}
+        <div className="bg-violet-50/50 border border-violet-200/80 rounded-xl p-2 space-y-1.5">
+          {selectedCustomer ? (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs min-w-0">
+                  <UserCheck size={14} className="text-violet-600 shrink-0" />
+                  <span className="font-bold text-violet-900 truncate">
+                    {selectedCustomer.fullName}
+                  </span>
+                  <span
+                    className="px-1.5 py-0.5 rounded text-[10px] font-bold text-white shrink-0"
+                    style={{ backgroundColor: selectedCustomer.tierColor || '#7c3aed' }}
+                  >
+                    {selectedCustomer.tierName} (×{selectedCustomer.tierMultiplier})
+                  </span>
+                  <span className="text-[11px] font-bold text-violet-700 shrink-0">
+                    {selectedCustomer.totalPoints}đ
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCustomer(null);
+                    setCustomerPhoneInput('');
+                    setCustomerLookupMsg(null);
+                    if (appliedVoucher?.customerId) {
+                      setAppliedVoucher(null);
+                      setVoucherInput('');
+                    }
+                  }}
+                  className="text-violet-500 hover:text-red-600 cursor-pointer p-0.5"
+                  title="Bỏ chọn khách hàng"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              {selectedCustomer.note && (
+                <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-0.5 font-medium truncate">
+                  Khẩu vị: {selectedCustomer.note}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={customerPhoneInput}
+                  onChange={(e) => {
+                    setCustomerPhoneInput(e.target.value);
+                    setCustomerLookupMsg(null);
+                    setShowQuickRegister(false);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleLookupCustomer();
+                    }
+                  }}
+                  placeholder="SĐT tích điểm thành viên..."
+                  className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-violet-200 rounded-lg text-xs focus:outline-none focus:border-violet-500"
+                />
+                <button
+                  type="button"
+                  disabled={isLookingUpCustomer || !customerPhoneInput.trim()}
+                  onClick={handleLookupCustomer}
+                  className="px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-xs font-bold shrink-0 cursor-pointer"
+                >
+                  {isLookingUpCustomer ? '...' : 'Tìm'}
+                </button>
+              </div>
+              {customerLookupMsg && (
+                <div className="text-[11px] text-violet-700 font-medium">{customerLookupMsg}</div>
+              )}
+              {showQuickRegister && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={quickCustName}
+                    onChange={(e) => setQuickCustName(e.target.value)}
+                    placeholder="Tên khách hàng mới..."
+                    className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-emerald-300 rounded-lg text-xs focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={isLookingUpCustomer || !quickCustName.trim()}
+                    onClick={handleQuickRegisterCustomer}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <UserPlus size={12} /> Lưu
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
         {/* Khối Áp mã khuyến mãi / Voucher */}
         <div className="bg-blue-50/50 border border-blue-200/80 rounded-xl p-2.5 space-y-1.5">
           {appliedVoucher ? (
@@ -531,6 +712,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
               {availableVouchers.map((v) => {
                 const minOrder = Number(v.minOrderAmount || 0);
                 const isEligible = cart.length > 0 && subtotal >= minOrder;
+                const isPersonal = Boolean(v.customerId);
                 const missing = Math.max(0, minOrder - subtotal);
                 const label =
                   v.discountType === 'PERCENT'
@@ -550,7 +732,9 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                     className={cn(
                       'shrink-0 px-2.5 py-1.5 rounded-lg border text-left transition-all flex flex-col gap-0.5',
                       isEligible
-                        ? 'bg-white border-blue-300 hover:border-blue-600 hover:bg-blue-50 cursor-pointer shadow-2xs'
+                        ? isPersonal
+                          ? 'bg-violet-50 border-violet-400 hover:border-violet-600 hover:bg-violet-100 cursor-pointer shadow-2xs'
+                          : 'bg-white border-blue-300 hover:border-blue-600 hover:bg-blue-50 cursor-pointer shadow-2xs'
                         : 'bg-zinc-100/80 border-zinc-200 opacity-65 cursor-not-allowed',
                     )}
                   >
@@ -558,16 +742,22 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                       <span
                         className={cn(
                           'text-[11px] font-black tracking-wide',
-                          isEligible ? 'text-blue-700' : 'text-zinc-500',
+                          isEligible
+                            ? isPersonal
+                              ? 'text-violet-800'
+                              : 'text-blue-700'
+                            : 'text-zinc-500',
                         )}
                       >
-                        {v.code}
+                        {isPersonal ? `🎁 ${v.code}` : v.code}
                       </span>
                       <span
                         className={cn(
                           'text-[10px] font-bold px-1 py-0.2 rounded',
                           isEligible
-                            ? 'bg-blue-100 text-blue-700'
+                            ? isPersonal
+                              ? 'bg-violet-200 text-violet-900'
+                              : 'bg-blue-100 text-blue-700'
                             : 'bg-zinc-200 text-zinc-500',
                         )}
                       >
@@ -576,7 +766,9 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                     </div>
                     <span className="text-[10px] text-zinc-500 leading-tight">
                       {isEligible
-                        ? minOrder > 0
+                        ? isPersonal
+                          ? 'Ưu đãi riêng của khách'
+                          : minOrder > 0
                           ? `Đơn ≥ ${Math.round(minOrder / 1000)}k`
                           : 'Áp dụng ngay'
                         : cart.length === 0
