@@ -720,15 +720,17 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
             <BookmarkPlus size={17} />
             <span>Lưu tạm</span>
           </button>
-          <button 
-            type="button"
-            onClick={handleSendToKitchen}
-            disabled={isAllBranchesMode || isSubmitting || cart.length === 0}
-            className="flex-1 py-3 bg-zinc-100 text-zinc-900 font-bold rounded-xl flex items-center justify-center gap-1.5 hover:bg-zinc-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-xs sm:text-sm active:scale-95"
-            title={isAllBranchesMode ? "Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng" : "Gửi đơn cho bếp"}
-          >
-            <Send size={16} /> Gửi bếp
-          </button>
+          {orderType === 'AT_TABLE' && (
+            <button 
+              type="button"
+              onClick={handleSendToKitchen}
+              disabled={isAllBranchesMode || isSubmitting || cart.length === 0}
+              className="flex-1 py-3 bg-zinc-100 text-zinc-900 font-bold rounded-xl flex items-center justify-center gap-1.5 hover:bg-zinc-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-xs sm:text-sm active:scale-95"
+              title={isAllBranchesMode ? "Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng" : "Gửi đơn cho bếp"}
+            >
+              <Send size={16} /> Gửi bếp
+            </button>
+          )}
           <button 
             type="button"
             onClick={handlePaymentClick}

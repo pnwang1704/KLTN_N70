@@ -9,3 +9,13 @@ export const columnNumericTransformer: ValueTransformer = {
   },
 };
 
+export const nullableNumericTransformer: ValueTransformer = {
+  to: (data: number | null | undefined): number | null =>
+    data === null || data === undefined ? null : data,
+  from: (data: string | number | null | undefined): number | null => {
+    if (data === null || data === undefined) return null;
+    const parsed = typeof data === 'number' ? data : parseFloat(data);
+    return isNaN(parsed) ? null : parsed;
+  },
+};
+

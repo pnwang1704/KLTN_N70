@@ -6,7 +6,7 @@ import {
   UpdateDateColumn,
   Unique,
 } from 'typeorm';
-import { columnNumericTransformer } from '../../common/transformers/numeric.transformer';
+import { nullableNumericTransformer } from '../../common/transformers/numeric.transformer';
 
 @Entity('branch_product_availabilities')
 @Unique(['branchId', 'productId'])
@@ -27,7 +27,7 @@ export class BranchProductAvailability {
     precision: 10,
     scale: 2,
     nullable: true,
-    transformer: columnNumericTransformer,
+    transformer: nullableNumericTransformer,
   })
   customPrice: number | null;
 
