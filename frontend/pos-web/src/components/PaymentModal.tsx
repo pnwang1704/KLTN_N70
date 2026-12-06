@@ -215,11 +215,19 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
     };
   }, [orderId, activeOrderId, clearCart]);
 
+  const payOsInitKeyRef = React.useRef<string | null>(null);
+
   // Auto set amount paid to total if bank transfer & generate PayOS QR
   useEffect(() => {
     if (paymentMethod === 'BANK_TRANSFER') {
       setAmountPaidStr(formatAmountInput(normalizedTotal));
-      
+
+      const sessionKey = `${orderId || 'new'}-${normalizedTotal}`;
+      if (payOsInitKeyRef.current === sessionKey) {
+        return;
+      }
+      payOsInitKeyRef.current = sessionKey;
+
       const initPayOs = async () => {
         try {
           let targetOrderId = activeOrderId || orderId;
@@ -229,7 +237,11 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
           if (!targetOrderId && orderData) {
             const userStr = localStorage.getItem('pos_user');
             const user = userStr ? JSON.parse(userStr) : null;
-            const branchId = user?.branchId || orderData.branchId || '1';
+            const branchId =
+              orderData.branchId ||
+              localStorage.getItem('pos_active_branch_id') ||
+              user?.branchId ||
+              '1';
 
             const res = await api.post('/orders', {
               ...orderData,
@@ -251,7 +263,12 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
           if (targetOrderId && !targetOrderCode) {
             const userStr = localStorage.getItem('pos_user');
             const user = userStr ? JSON.parse(userStr) : null;
-            const resOrder = await api.get(`/orders?branchId=${user?.branchId || 1}`);
+            const branchId =
+              orderData?.branchId ||
+              localStorage.getItem('pos_active_branch_id') ||
+              user?.branchId ||
+              '1';
+            const resOrder = await api.get(`/orders?branchId=${branchId}`);
             const foundOrder = resOrder.data.find((o: any) => o.id === targetOrderId);
             if (foundOrder && foundOrder.orderCode) {
               targetOrderCode = foundOrder.orderCode;
@@ -268,13 +285,19 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
             const data = res.data;
             const desc = data.description || `Thanh toan DON ${targetOrderCode}`;
             const bin = data.bin || '970422';
-            const accNo = data.accountNumber || 'VQRQAMOXB8388';
+            const accNo = data.accountNumber;
             const accName = data.accountName || 'PHAN NHAT QUANG';
             const amount = data.amount || normalizedTotal;
-            
-            // Prefer backend qrUrl or properly encode params
-            const qrUrl = data.qrUrl || `https://img.vietqr.io/image/${bin}-${accNo}-compact2.png?amount=${amount}&addInfo=${encodeURIComponent(desc)}&accountName=${encodeURIComponent(accName)}`;
-            
+
+            // Only build VietQR image URL when PayOS returned an active virtual account
+            const qrUrl =
+              data.qrUrl ||
+              (accNo
+                ? `https://img.vietqr.io/image/${bin}-${accNo}-compact2.png?amount=${amount}&addInfo=${encodeURIComponent(desc)}&accountName=${encodeURIComponent(accName)}`
+                : data.qrCode
+                  ? `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(data.qrCode)}`
+                  : '');
+
             setPayOsQr(qrUrl);
             if (data.qrCode) {
               setPayOsRawQr(data.qrCode);
@@ -285,14 +308,16 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
           }
         } catch (e) {
           console.error('Failed to init PayOS', e);
-          const fallbackDesc = `Thanh toan DON ${orderCode || Date.now().toString().slice(-6)}`;
-          const fallbackQr = `https://img.vietqr.io/image/970422-VQRQAMOXB8388-compact2.png?amount=${normalizedTotal}&addInfo=${encodeURIComponent(fallbackDesc)}&accountName=${encodeURIComponent('PHAN NHAT QUANG')}`;
-          setPayOsQr(fallbackQr);
+          payOsInitKeyRef.current = null;
+          setErrorMsg({
+            title: 'Không thể tạo mã QR thanh toán',
+            error: 'Không thể kết nối PayOS để tạo mã QR cho đơn hàng này. Vui lòng thử lại hoặc chọn thanh toán tiền mặt.'
+          });
         }
       };
       initPayOs();
     }
-  }, [paymentMethod, normalizedTotal, orderId, activeOrderId, orderData, orderCode]);
+  }, [paymentMethod, normalizedTotal, orderId, orderData]);
 
   // Fallback Polling for PayOS
   useEffect(() => {
@@ -680,13 +705,24 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
                     referrerPolicy="no-referrer"
                     onError={(e) => {
                       const target = e.target as HTMLImageElement;
-                      if (!target.src.includes('qrserver')) {
-                        const fallbackText = payOsRawQr || `2|99|0970422|PHAN NHAT QUANG|VQRQAMOXB8388|0|0|${normalizedTotal}|Thanh toan|WND_TRANSFER|`;
-                        target.src = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(fallbackText)}`;
+                      if (!target.src.includes('qrserver') && payOsRawQr) {
+                        target.src = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(payOsRawQr)}`;
                       }
                     }}
                     className="w-48 h-48 object-contain"
                   />
+                ) : payOsCheckoutUrl ? (
+                  <div className="text-center px-4 py-6">
+                    <p className="text-sm text-zinc-600 mb-3">Đơn hàng đã tạo link thanh toán trên PayOS.</p>
+                    <a
+                      href={payOsCheckoutUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-block px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700"
+                    >
+                      Mở mã QR trên PayOS
+                    </a>
+                  </div>
                 ) : (
                   <div className="text-sm text-zinc-500 animate-pulse">Đang tạo mã thanh toán...</div>
                 )}
