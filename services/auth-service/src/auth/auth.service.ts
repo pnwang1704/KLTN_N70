@@ -103,13 +103,26 @@ export class AuthService implements OnModuleInit {
   async login(loginDto: LoginDto) {
     const user = await this.userRepository.findOne({ where: { username: loginDto.username } });
     
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('Invalid credentials or inactive user');
+    if (!user) {
+      throw new RpcException({
+        statusCode: 401,
+        message: 'Tài khoản hoặc mật khẩu không đúng',
+      });
+    }
+
+    if (!user.isActive) {
+      throw new RpcException({
+        statusCode: 403,
+        message: 'Tài khoản đã bị khóa, vui lòng liên hệ Quản trị viên',
+      });
     }
 
     const isMatch = await bcrypt.compare(loginDto.password, user.password);
     if (!isMatch) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw new RpcException({
+        statusCode: 401,
+        message: 'Tài khoản hoặc mật khẩu không đúng',
+      });
     }
 
     const payload = { 
