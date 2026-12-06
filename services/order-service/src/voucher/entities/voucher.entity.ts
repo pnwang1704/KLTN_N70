@@ -5,7 +5,10 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { columnNumericTransformer } from '../../common/transformers/numeric.transformer';
+import {
+  columnNumericTransformer,
+  nullableNumericTransformer,
+} from '../../common/transformers/numeric.transformer';
 
 export type VoucherDiscountType = 'PERCENT' | 'AMOUNT';
 
@@ -30,7 +33,7 @@ export class Voucher {
     precision: 10,
     scale: 2,
     nullable: true,
-    transformer: columnNumericTransformer,
+    transformer: nullableNumericTransformer,
   })
   maxDiscountAmount: number | null;
 
