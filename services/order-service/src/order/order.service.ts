@@ -14,6 +14,7 @@ import { UpdateItemStatusDto } from './dto/update-item-status.dto';
 import { ProcessPaymentDto } from './dto/process-payment.dto';
 import { CreateExpenseDto } from './dto/create-expense.dto';
 import { EventsGateway } from '../events/events.gateway';
+import { VoucherService } from '../voucher/voucher.service';
 
 @Injectable()
 export class OrderService {
@@ -33,6 +34,7 @@ export class OrderService {
     @InjectRepository(Employee)
     private employeeRepository: Repository<Employee>,
     private eventsGateway: EventsGateway,
+    private voucherService: VoucherService,
     @Inject('INVENTORY_SERVICE') private inventoryClient: ClientProxy,
   ) {}
 
@@ -125,6 +127,10 @@ export class OrderService {
     }
 
     const savedOrder = await this.orderRepository.save(order);
+
+    if (savedOrder.voucherCode) {
+      await this.voucherService.incrementUsage(savedOrder.voucherCode).catch(() => {});
+    }
 
     if (isQrOrder) {
       // Đơn từ QR khách quét: Báo về quầy POS để thu ngân xác nhận trước, CHƯA đẩy thẳng vào KDS bếp
@@ -1095,6 +1101,10 @@ export class OrderService {
 
     const savedOrder = await this.orderRepository.save(order);
 
+    if (savedOrder.voucherCode) {
+      await this.voucherService.decrementUsage(savedOrder.voucherCode).catch(() => {});
+    }
+
     // Phát sự kiện hoàn trả tồn kho (ORDER_RESTORE) sang inventory-service
     this.inventoryClient.emit('order.restore_stock', {
       orderId: savedOrder.id,
@@ -1185,6 +1195,10 @@ export class OrderService {
     order.cancelledAt = new Date();
 
     const savedOrder = await this.orderRepository.save(order);
+
+    if (savedOrder.voucherCode) {
+      await this.voucherService.decrementUsage(savedOrder.voucherCode).catch(() => {});
+    }
 
     // Phát sự kiện hoàn trả tồn kho (ORDER_RESTORE) sang inventory-service khi Void Bill
     this.inventoryClient.emit('order.restore_stock', {

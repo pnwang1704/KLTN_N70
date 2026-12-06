@@ -63,6 +63,9 @@ export class Order {
   @Column({ type: 'int', default: 0, nullable: true })
   discountPercent: number;
 
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  voucherCode: string;
+
   @Column({ type: 'varchar', nullable: true })
   paymentMethod: string;
 

@@ -928,9 +928,16 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({
                         )}
                       >
                         <td className="px-5 py-4 font-mono text-xs font-bold text-zinc-800">
-                          {order.orderCode
-                            ? `#${order.orderCode}`
-                            : `#${order.id.split('-')[0]}`}
+                          <div>
+                            {order.orderCode
+                              ? `#${order.orderCode}`
+                              : `#${order.id.split('-')[0]}`}
+                          </div>
+                          {order.voucherCode && (
+                            <span className="mt-1 inline-block px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-sans text-[10px] font-bold">
+                              Voucher: {order.voucherCode}
+                            </span>
+                          )}
                         </td>
                         <td className="px-5 py-4 text-xs text-zinc-600">
                           {formatDate(order.createdAt)}

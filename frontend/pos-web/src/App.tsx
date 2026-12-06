@@ -18,6 +18,7 @@ import { AttendanceKioskModal } from './components/AttendanceKioskModal';
 import { TimesheetModal } from './components/TimesheetModal';
 import { HeldOrdersDrawer } from './components/HeldOrdersDrawer';
 import { QrOrderApprovalModal } from './components/QrOrderApprovalModal';
+import { VoucherManagementModal } from './components/VoucherManagementModal';
 import { useSocket } from './hooks/useSocket';
 import api from './lib/axios';
 import type { Product } from './types';
@@ -35,6 +36,7 @@ function App() {
   const [showShiftSummary, setShowShiftSummary] = useState<boolean>(false);
   const [showExpenseModal, setShowExpenseModal] = useState<boolean>(false);
   const [showShiftManagementModal, setShowShiftManagementModal] = useState<boolean>(false);
+  const [showVoucherManagementModal, setShowVoucherManagementModal] = useState<boolean>(false);
   const [showAttendanceKiosk, setShowAttendanceKiosk] = useState<boolean>(false);
   const [showTimesheetModal, setShowTimesheetModal] = useState<boolean>(false);
   const [showQrApprovalModal, setShowQrApprovalModal] = useState<boolean>(false);
@@ -153,6 +155,7 @@ function App() {
         onOpenShiftSelect={() => setShowShiftSelect(true)}
         onOpenExpenseModal={() => setShowExpenseModal(true)}
         onOpenShiftManagement={() => setShowShiftManagementModal(true)}
+        onOpenVoucherManagement={() => setShowVoucherManagementModal(true)}
         onOpenAttendanceKiosk={() => setShowAttendanceKiosk(true)}
         onOpenTimesheet={() => setShowTimesheetModal(true)}
         pendingQrCount={pendingQrOrders.length}
@@ -282,6 +285,13 @@ function App() {
         isOpen={showShiftManagementModal}
         onClose={() => setShowShiftManagementModal(false)}
         user={user}
+      />
+
+      {/* Voucher Management Modal (Admin/Manager) */}
+      <VoucherManagementModal
+        isOpen={showVoucherManagementModal}
+        onClose={() => setShowVoucherManagementModal(false)}
+        branches={branches}
       />
 
       {/* Attendance Kiosk Modal (Face Verification Check-in/out) */}
