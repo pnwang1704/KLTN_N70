@@ -21,6 +21,9 @@ export interface Product {
   name: string;
   description: string;
   basePrice: number;
+  originalBasePrice?: number;
+  customPrice?: number | null;
+  isAvailable?: boolean;
   imageUrl: string;
   sizes: ProductSize[];
   availableToppings: Topping[];

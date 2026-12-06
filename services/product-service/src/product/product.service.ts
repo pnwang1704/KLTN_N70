@@ -12,6 +12,7 @@ import * as path from 'path';
 import { Category } from './entities/category.entity';
 import { Topping } from './entities/topping.entity';
 import { Product, ProductSizeItem, ProductToppingItem } from './entities/product.entity';
+import { BranchProductAvailability } from './entities/branch-product-availability.entity';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import { SEED_CATEGORIES, SEED_TOPPINGS, SEED_PRODUCTS, SeedProductItem } from './seed-data';
 
@@ -26,6 +27,8 @@ export class ProductService implements OnModuleInit {
     private readonly toppingRepo: Repository<Topping>,
     @InjectRepository(Product)
     private readonly productRepo: Repository<Product>,
+    @InjectRepository(BranchProductAvailability)
+    private readonly branchAvailabilityRepo: Repository<BranchProductAvailability>,
     private readonly cloudinaryService: CloudinaryService,
   ) {}
 
@@ -253,11 +256,135 @@ export class ProductService implements OnModuleInit {
     });
   }
 
-  async getProducts(includeInactive = false): Promise<Product[]> {
+  async getProducts(includeInactive = false, branchId?: string): Promise<any[]> {
     const products = await this.productRepo.find(
       includeInactive ? {} : { where: { isActive: true } },
     );
-    return this.sortProductsNaturally(products);
+    const sorted = this.sortProductsNaturally(products);
+
+    const normalizedBranchId = String(branchId ?? '').trim();
+    const hasSpecificBranch =
+      normalizedBranchId !== '' &&
+      normalizedBranchId.toUpperCase() !== 'ALL' &&
+      normalizedBranchId.toLowerCase() !== 'null' &&
+      normalizedBranchId.toLowerCase() !== 'undefined';
+
+    if (!hasSpecificBranch) {
+      return sorted.map((p) => ({
+        ...p,
+        isAvailable: true,
+        customPrice: null,
+        originalBasePrice: Number(p.basePrice) || 0,
+      }));
+    }
+
+    const overrides = await this.branchAvailabilityRepo.find({
+      where: { branchId: normalizedBranchId },
+    });
+    const overrideMap = new Map<string, BranchProductAvailability>();
+    for (const ov of overrides) {
+      overrideMap.set(ov.productId, ov);
+    }
+
+    return sorted.map((p) => {
+      const ov = overrideMap.get(p.id);
+      const originalBasePrice = Number(p.basePrice) || 0;
+      const customPrice =
+        ov && ov.customPrice !== null && ov.customPrice !== undefined
+          ? Number(ov.customPrice)
+          : null;
+      return {
+        ...p,
+        originalBasePrice,
+        customPrice,
+        basePrice: customPrice !== null ? customPrice : originalBasePrice,
+        isAvailable: ov ? Boolean(ov.isAvailable) : true,
+      };
+    });
+  }
+
+  async getBranchAvailabilities(branchId: string): Promise<BranchProductAvailability[]> {
+    const normalizedBranchId = String(branchId ?? '').trim();
+    if (!normalizedBranchId || normalizedBranchId.toUpperCase() === 'ALL') {
+      return [];
+    }
+    return this.branchAvailabilityRepo.find({
+      where: { branchId: normalizedBranchId },
+    });
+  }
+
+  async upsertBranchAvailability(
+    productId: string,
+    branchId: string,
+    dto: { isAvailable?: boolean; customPrice?: number | string | null },
+  ): Promise<{
+    productId: string;
+    branchId: string;
+    isAvailable: boolean;
+    customPrice: number | null;
+    originalBasePrice: number;
+    basePrice: number;
+  }> {
+    const normalizedBranchId = String(branchId ?? '').trim();
+    if (
+      !normalizedBranchId ||
+      normalizedBranchId.toUpperCase() === 'ALL' ||
+      normalizedBranchId.toLowerCase() === 'null' ||
+      normalizedBranchId.toLowerCase() === 'undefined'
+    ) {
+      throw new BadRequestException(
+        'Vui lòng chọn một chi nhánh cụ thể để cấu hình trạng thái/giá món.',
+      );
+    }
+
+    const product = await this.getProductById(productId);
+    let record = await this.branchAvailabilityRepo.findOne({
+      where: { branchId: normalizedBranchId, productId: product.id },
+    });
+
+    if (!record) {
+      record = this.branchAvailabilityRepo.create({
+        branchId: normalizedBranchId,
+        productId: product.id,
+        isAvailable: true,
+        customPrice: null,
+      });
+    }
+
+    if (dto.isAvailable !== undefined) {
+      record.isAvailable =
+        typeof dto.isAvailable === 'boolean'
+          ? dto.isAvailable
+          : String(dto.isAvailable) !== 'false';
+    }
+
+    if (dto.customPrice !== undefined) {
+      if (dto.customPrice === null || dto.customPrice === '') {
+        record.customPrice = null;
+      } else {
+        const parsed = Number(dto.customPrice);
+        if (isNaN(parsed) || parsed < 0) {
+          throw new BadRequestException('Giá bán riêng theo chi nhánh phải là số không âm');
+        }
+        record.customPrice = parsed;
+      }
+    }
+
+    const saved = await this.branchAvailabilityRepo.save(record);
+    const originalBasePrice = Number(product.basePrice) || 0;
+    const customPrice =
+      saved.customPrice !== null && saved.customPrice !== undefined
+        ? Number(saved.customPrice)
+        : null;
+
+    return {
+      productId: saved.productId,
+      branchId: saved.branchId,
+      isAvailable: Boolean(saved.isAvailable),
+      customPrice,
+      originalBasePrice,
+      basePrice: customPrice !== null ? customPrice : originalBasePrice,
+    };
   }
 
   async getProductById(id: string): Promise<Product> {
