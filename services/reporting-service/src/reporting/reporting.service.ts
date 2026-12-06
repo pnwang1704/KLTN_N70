@@ -634,4 +634,140 @@ export class ReportingService {
       };
     });
   }
+
+  // 8. Compute Inventory Consumption & 7-Day Demand Forecast Data
+  async getInventoryForecastData(branchId = '1', lookbackDays = 7) {
+    const normalizedBranch = branchId && branchId !== 'ALL' ? String(branchId) : '1';
+    const days = Math.min(30, Math.max(1, Number(lookbackDays) || 7));
+    const now = new Date();
+    const start = new Date(now.getTime() - (days - 1) * 24 * 60 * 60 * 1000);
+    const startDate = getVnDateKey(start);
+    const endDate = getVnDateKey(now);
+
+    const [ingredients, recipes, orders] = await Promise.all([
+      firstValueFrom(
+        this.inventoryClient
+          .send('get_ingredients', { branchId: normalizedBranch })
+          .pipe(
+            timeout(6000),
+            catchError(() => of([])),
+          ),
+      ),
+      firstValueFrom(
+        this.inventoryClient.send('get_recipes', {}).pipe(
+          timeout(6000),
+          catchError(() => of([])),
+        ),
+      ),
+      this.fetchOrdersForQuery({
+        branchId: normalizedBranch,
+        startDate,
+        endDate,
+      }),
+    ]);
+
+    const recipeMap = new Map<string, Array<{ ingredientId: string; quantityNeeded: number }>>();
+    if (Array.isArray(recipes)) {
+      for (const r of recipes) {
+        const key = `${String(r.productId)}_${String(r.size || 'M').toUpperCase()}`;
+        const items = Array.isArray(r.items)
+          ? r.items.map((ri: any) => ({
+              ingredientId: String(ri.ingredientId || ri.ingredient?.id || ''),
+              quantityNeeded: Number(ri.quantityNeeded || 0),
+            }))
+          : [];
+        recipeMap.set(key, items);
+      }
+    }
+
+    const paidOrders = (Array.isArray(orders) ? orders : []).filter((o) => !this.isVoidOrCancelled(o));
+    const consumedMap = new Map<string, number>();
+
+    for (const order of paidOrders) {
+      const orderItems = Array.isArray(order.items) ? order.items : [];
+      for (const item of orderItems) {
+        const pid = String(item.productId || '');
+        const sz = String(item.size || 'M').toUpperCase();
+        const qty = Number(item.quantity || 1);
+        const recipeItems =
+          recipeMap.get(`${pid}_${sz}`) ||
+          recipeMap.get(`${pid}_M`) ||
+          recipeMap.get(`${pid}_S`) ||
+          [];
+        for (const ri of recipeItems) {
+          if (!ri.ingredientId) continue;
+          consumedMap.set(
+            ri.ingredientId,
+            (consumedMap.get(ri.ingredientId) || 0) + ri.quantityNeeded * qty,
+          );
+        }
+      }
+    }
+
+    const ingList = Array.isArray(ingredients) ? ingredients : [];
+    const forecastDays = 7;
+    const urgencyRank: Record<string, number> = { CRITICAL: 0, WARNING: 1, SAFE: 2 };
+
+    const items = ingList.map((ing: any) => {
+      const id = String(ing.id);
+      const currentStock = Number(ing.currentStock || 0);
+      const minStock = Number(ing.minStock ?? ing.minStockThreshold ?? 0);
+      const costPerUnit = Number(ing.costPerUnit || 0);
+      const consumedLastPeriod = Number((consumedMap.get(id) || 0).toFixed(2));
+      const dailyAvgUsage = Number((consumedLastPeriod / days).toFixed(2));
+      const projectedNeed7Days = Math.ceil(dailyAvgUsage * forecastDays);
+      const daysRemaining =
+        dailyAvgUsage > 0
+          ? Number((currentStock / dailyAvgUsage).toFixed(1))
+          : currentStock <= minStock
+          ? 0
+          : 99;
+
+      const targetStock = Math.max(projectedNeed7Days + minStock, minStock * 2);
+      const suggestedRestock = Math.max(0, Math.ceil(targetStock - currentStock));
+      const estimatedCost = Math.round(suggestedRestock * costPerUnit);
+
+      let urgency: 'CRITICAL' | 'WARNING' | 'SAFE' = 'SAFE';
+      if (currentStock <= minStock || daysRemaining <= 2) {
+        urgency = 'CRITICAL';
+      } else if (daysRemaining <= 5 || (suggestedRestock > 0 && currentStock < projectedNeed7Days + minStock)) {
+        urgency = 'WARNING';
+      }
+
+      return {
+        ingredientId: id,
+        name: ing.name,
+        unit: ing.unit || 'g',
+        currentStock,
+        minStock,
+        costPerUnit,
+        consumedLastPeriod,
+        dailyAvgUsage,
+        projectedNeed7Days,
+        daysRemaining,
+        suggestedRestock,
+        estimatedCost,
+        urgency,
+      };
+    });
+
+    items.sort((a, b) => {
+      const rDiff = urgencyRank[a.urgency] - urgencyRank[b.urgency];
+      if (rDiff !== 0) return rDiff;
+      return b.estimatedCost - a.estimatedCost;
+    });
+
+    return {
+      branchId: normalizedBranch,
+      startDate,
+      endDate,
+      lookbackDays: days,
+      forecastDays,
+      totalOrdersAnalyzed: paidOrders.length,
+      criticalCount: items.filter((i) => i.urgency === 'CRITICAL').length,
+      warningCount: items.filter((i) => i.urgency === 'WARNING').length,
+      totalEstimatedCost: items.reduce((sum, i) => sum + i.estimatedCost, 0),
+      items,
+    };
+  }
 }

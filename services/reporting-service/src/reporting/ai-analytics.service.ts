@@ -19,6 +19,12 @@ export interface AiChatRequest extends ReportFilterQuery {
   history?: AiChatMessage[];
 }
 
+export interface AiInventoryForecastRequest {
+  branchId?: string;
+  lookbackDays?: number;
+  forceRefresh?: boolean;
+}
+
 export interface AiSummaryResult {
   overview: string;
   highlights: string[];
@@ -398,6 +404,153 @@ ${question}`;
         source: 'smart-fallback',
         model: 'local-fnb-analyzer',
         answeredAt: new Date().toISOString(),
+      };
+    }
+  }
+
+  async generateInventoryForecast(req: AiInventoryForecastRequest) {
+    const branchId = req.branchId && req.branchId !== 'ALL' ? String(req.branchId) : '1';
+    const lookbackDays = req.lookbackDays || 7;
+    const forecastData = await this.reportingService.getInventoryForecastData(branchId, lookbackDays);
+
+    const signature = `inv_forecast:${branchId}:${lookbackDays}:o${forecastData.totalOrdersAnalyzed}:c${forecastData.criticalCount}:w${forecastData.warningCount}:cost${forecastData.totalEstimatedCost}`;
+
+    if (!req.forceRefresh) {
+      try {
+        const cached = await this.cacheRepository.findOne({ where: { cacheKey: signature } });
+        if (cached) {
+          const ageMs = Date.now() - new Date(cached.updatedAt).getTime();
+          if (ageMs < 6 * 60 * 60 * 1000) {
+            const parsed = JSON.parse(cached.summaryContent);
+            return {
+              ...forecastData,
+              ...parsed,
+              cached: true,
+            };
+          }
+        }
+      } catch (err: any) {
+        this.logger.warn(`Inventory forecast cache read skipped: ${err?.message}`);
+      }
+    }
+
+    const buildFallback = (notice?: string) => {
+      const critical = forecastData.items.filter((i) => i.urgency === 'CRITICAL');
+      const warning = forecastData.items.filter((i) => i.urgency === 'WARNING');
+      const topNeed = forecastData.items.filter((i) => i.suggestedRestock > 0).slice(0, 3);
+
+      const summary =
+        critical.length > 0
+          ? `Phát hiện ${critical.length} nguyên liệu ở mức KHẨN CẤP và ${warning.length} nguyên liệu cần bổ sung cho chu kỳ 7 ngày tới (dựa trên ${forecastData.totalOrdersAnalyzed} đơn hàng trong ${lookbackDays} ngày qua). Tổng ngân sách nhập kho đề xuất khoảng ${formatVnd(forecastData.totalEstimatedCost)}.`
+          : warning.length > 0
+          ? `Không có nguyên liệu cạn kiệt khẩn cấp, nhưng có ${warning.length} mặt hàng nên đặt bổ sung sớm để đảm bảo an toàn tồn kho 7 ngày tới (dự kiến ${formatVnd(forecastData.totalEstimatedCost)}).`
+          : `Tồn kho hiện tại tại chi nhánh ${branchId} đang ở ngưỡng an toàn cho 7 ngày tới dựa trên tốc độ tiêu thụ ${lookbackDays} ngày qua.`;
+
+      const recommendations: string[] = [];
+      if (topNeed.length > 0) {
+        recommendations.push(
+          `Ưu tiên nhập ngay: ${topNeed
+            .map((i) => `${i.name} (+${i.suggestedRestock.toLocaleString('vi-VN')} ${i.unit}, ~${formatVnd(i.estimatedCost)})`)
+            .join('; ')}.`,
+        );
+      }
+      if (critical.length > 0) {
+        recommendations.push(
+          `Kiểm tra tồn vật lý cho nhóm khẩn cấp (${critical.map((i) => i.name).join(', ')}) và đặt hàng nhà cung cấp trong hôm nay để tránh tạm hết món trên POS/QR.`,
+        );
+      } else {
+        recommendations.push(
+          `Duy trì lịch kiểm kê định kỳ cuối tuần và rà soát công thức định lượng (BOM) cho các món bán chạy.`,
+        );
+      }
+      recommendations.push(
+        `Dự trù ngân sách nhập hàng chu kỳ 7 ngày tới khoảng ${formatVnd(forecastData.totalEstimatedCost)} (đã bao gồm tồn kho an toàn tối thiểu).`,
+      );
+
+      return {
+        aiSummary: summary,
+        aiRecommendations: recommendations,
+        source: 'smart-fallback' as const,
+        model: 'local-fnb-analyzer',
+        generatedAt: new Date().toISOString(),
+        notice,
+      };
+    };
+
+    const { client, models } = this.getGeminiClient();
+    if (!client) {
+      return {
+        ...forecastData,
+        ...buildFallback('Chưa cấu hình GEMINI_API_KEY, đang dùng bộ phân tích dự báo tồn kho nội bộ.'),
+        cached: false,
+      };
+    }
+
+    try {
+      const compactItems = forecastData.items.slice(0, 20).map((i) => ({
+        name: i.name,
+        unit: i.unit,
+        currentStock: i.currentStock,
+        minStock: i.minStock,
+        consumedLastPeriod: i.consumedLastPeriod,
+        projectedNeed7Days: i.projectedNeed7Days,
+        daysRemaining: i.daysRemaining,
+        suggestedRestock: i.suggestedRestock,
+        estimatedCostVnd: i.estimatedCost,
+        urgency: i.urgency,
+      }));
+
+      const prompt = `Bạn là chuyên gia quản lý chuỗi cung ứng và kho nguyên liệu F&B cho hệ thống N70 POS.
+Dựa trên dữ liệu tiêu thụ thực tế ${lookbackDays} ngày qua (${forecastData.totalOrdersAnalyzed} đơn hàng) và tồn kho hiện tại của chi nhánh ${branchId}, hãy trả về DUY NHẤT một đối tượng JSON hợp lệ (không markdown) theo cấu trúc:
+{
+  "aiSummary": "Tóm tắt ngắn gọn 2-3 câu bằng tiếng Việt về tình trạng tồn kho và nhu cầu nhập hàng 7 ngày tới kèm con số cụ thể",
+  "aiRecommendations": ["Gợi ý hành động nhập kho cụ thể 1", "Gợi ý 2", "Gợi ý 3"]
+}
+
+DỮ LIỆU TỒN KHO & DỰ BÁO 7 NGÀY:
+${JSON.stringify({ totalEstimatedCostVnd: forecastData.totalEstimatedCost, criticalCount: forecastData.criticalCount, warningCount: forecastData.warningCount, items: compactItems }, null, 2)}`;
+
+      const { text, model: usedModel } = await this.generateWithFallback(client, models, prompt, true);
+      const cleaned = text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      const parsed = JSON.parse(cleaned);
+
+      const aiPayload = {
+        aiSummary: String(parsed.aiSummary || '').trim() || buildFallback().aiSummary,
+        aiRecommendations:
+          Array.isArray(parsed.aiRecommendations) && parsed.aiRecommendations.length > 0
+            ? parsed.aiRecommendations.map((s: any) => String(s))
+            : buildFallback().aiRecommendations,
+        source: 'gemini' as const,
+        model: usedModel,
+        generatedAt: new Date().toISOString(),
+      };
+
+      try {
+        let existing = await this.cacheRepository.findOne({ where: { cacheKey: signature } });
+        if (!existing) {
+          existing = this.cacheRepository.create({
+            cacheKey: signature,
+            summaryContent: JSON.stringify(aiPayload),
+          });
+        } else {
+          existing.summaryContent = JSON.stringify(aiPayload);
+        }
+        await this.cacheRepository.save(existing);
+      } catch (cacheErr: any) {
+        this.logger.warn(`Could not save inventory forecast cache: ${cacheErr?.message}`);
+      }
+
+      return {
+        ...forecastData,
+        ...aiPayload,
+        cached: false,
+      };
+    } catch (err: any) {
+      this.logger.error(`Gemini inventory forecast failed: ${err?.message}`);
+      return {
+        ...forecastData,
+        ...buildFallback('Gemini tạm thời quá tải, đang dùng bộ phân tích dự báo nội bộ.'),
+        cached: false,
       };
     }
   }

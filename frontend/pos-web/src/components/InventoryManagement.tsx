@@ -15,6 +15,8 @@ import {
   CheckCircle2,
   Save,
   Search,
+  Sparkles,
+  TrendingUp,
 } from 'lucide-react';
 import { io } from 'socket.io-client';
 import api from '../lib/axios';
@@ -28,7 +30,7 @@ interface RecipeItemRow {
 }
 
 export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'STOCKS' | 'RECIPES' | 'TRANSACTIONS'>('STOCKS');
+  const [activeSubTab, setActiveSubTab] = useState<'STOCKS' | 'RECIPES' | 'TRANSACTIONS' | 'FORECAST'>('STOCKS');
   const [ingredients, setIngredients] = useState<any[]>([]);
   const [stocks, setStocks] = useState<any[]>([]);
   const [lowStocks, setLowStocks] = useState<any[]>([]);
@@ -36,6 +38,11 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
   const [recipes, setRecipes] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>(mockProducts);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Tab 4 (AI Dự báo Nhập kho) State
+  const [forecastData, setForecastData] = useState<any | null>(null);
+  const [isLoadingForecast, setIsLoadingForecast] = useState(false);
+  const [forecastError, setForecastError] = useState<string | null>(null);
 
   // Tab 2 (Thiết lập Công thức / BOM) State
   const [selectedProductId, setSelectedProductId] = useState<string>('P1');
@@ -103,6 +110,38 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
       setIsLoading(false);
     }
   }, [branchId]);
+
+  const fetchAiForecast = useCallback(
+    async (forceRefresh = false) => {
+      setIsLoadingForecast(true);
+      setForecastError(null);
+      try {
+        const res = await api.post(
+          '/reports/ai-inventory-forecast',
+          {
+            branchId: branchId && branchId !== 'ALL' ? branchId : '1',
+            lookbackDays: 7,
+            forceRefresh,
+          },
+          { timeout: 60000 },
+        );
+        setForecastData(res.data);
+      } catch (err: any) {
+        setForecastError(
+          err?.response?.data?.message || 'Không thể tải dữ liệu AI dự báo nhập kho lúc này.',
+        );
+      } finally {
+        setIsLoadingForecast(false);
+      }
+    },
+    [branchId],
+  );
+
+  useEffect(() => {
+    if (activeSubTab === 'FORECAST') {
+      fetchAiForecast(false);
+    }
+  }, [activeSubTab, fetchAiForecast]);
 
   useEffect(() => {
     fetchData();
@@ -489,6 +528,20 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
         >
           <History size={16} />
           <span>3. Lịch sử Xuất - Nhập kho ({transactions.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('FORECAST')}
+          className={cn(
+            'px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer',
+            activeSubTab === 'FORECAST'
+              ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-xs'
+              : 'bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100',
+          )}
+        >
+          <Sparkles size={16} />
+          <span>4. AI Dự báo Nhập kho (7 ngày)</span>
         </button>
       </div>
 
@@ -914,6 +967,195 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
               )}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 4: AI DỰ BÁO NHU CẦU NHẬP NGUYÊN LIỆU (7 NGÀY TỚI)                */}
+      {/* ===================================================================== */}
+      {activeSubTab === 'FORECAST' && (
+        <div className="space-y-5">
+          {/* AI Summary & Recommendations Banner */}
+          <div className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-blue-50 p-5 shadow-xs">
+            <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2.5 rounded-xl bg-indigo-600 text-white shadow-xs">
+                  <Sparkles size={20} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-zinc-900 text-base flex items-center gap-2">
+                    <span>AI Dự báo Nhu cầu Nhập kho (Chu kỳ 7 ngày tới)</span>
+                    {forecastData?.source && (
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 border border-indigo-200">
+                        {forecastData.source === 'gemini'
+                          ? `Gemini (${forecastData.model})`
+                          : 'Phân tích nội bộ'}
+                      </span>
+                    )}
+                  </h3>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    Phân tích dựa trên tồn kho hiện tại và tốc độ tiêu hao BOM của{' '}
+                    <strong>{forecastData?.totalOrdersAnalyzed ?? 0} đơn hàng</strong> trong 7 ngày gần nhất.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={isLoadingForecast}
+                onClick={() => fetchAiForecast(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50"
+              >
+                <RotateCw size={14} className={cn(isLoadingForecast && 'animate-spin')} />
+                <span>{isLoadingForecast ? 'Đang phân tích...' : 'Phân tích lại'}</span>
+              </button>
+            </div>
+
+            {forecastError ? (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+                {forecastError}
+              </div>
+            ) : isLoadingForecast && !forecastData ? (
+              <div className="py-6 text-center text-sm text-indigo-700 font-medium">
+                Đang tổng hợp dữ liệu tiêu hao kho và gọi AI dự báo...
+              </div>
+            ) : forecastData ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="p-3.5 rounded-xl bg-white border border-red-200">
+                    <div className="text-[11px] font-bold uppercase text-red-600">Khẩn cấp (≤ 2 ngày)</div>
+                    <div className="text-xl font-black text-red-600 mt-0.5">
+                      {forecastData.criticalCount} mặt hàng
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-white border border-amber-200">
+                    <div className="text-[11px] font-bold uppercase text-amber-600">Cần bổ sung sớm</div>
+                    <div className="text-xl font-black text-amber-600 mt-0.5">
+                      {forecastData.warningCount} mặt hàng
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-white border border-blue-200">
+                    <div className="text-[11px] font-bold uppercase text-blue-600">Ngân sách nhập dự kiến</div>
+                    <div className="text-xl font-black text-blue-700 mt-0.5">
+                      {formatCurrency(forecastData.totalEstimatedCost || 0)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-white/90 border border-indigo-100 text-sm text-zinc-800 leading-relaxed">
+                  {forecastData.aiSummary}
+                </div>
+
+                {Array.isArray(forecastData.aiRecommendations) &&
+                  forecastData.aiRecommendations.length > 0 && (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                      {forecastData.aiRecommendations.map((tip: string, idx: number) => (
+                        <div
+                          key={idx}
+                          className="p-3 rounded-xl bg-white border border-zinc-200 text-xs text-zinc-700 flex items-start gap-2"
+                        >
+                          <TrendingUp size={14} className="text-indigo-600 shrink-0 mt-0.5" />
+                          <span>{tip}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+              </div>
+            ) : null}
+          </div>
+
+          {/* Detailed Forecast Table */}
+          <div className="bg-white rounded-2xl shadow-sm border border-zinc-200 overflow-hidden">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-zinc-100 text-zinc-600 font-semibold border-b border-zinc-200 text-xs uppercase">
+                <tr>
+                  <th className="px-4 py-3.5">Nguyên liệu</th>
+                  <th className="px-4 py-3.5 text-right">Tồn hiện tại</th>
+                  <th className="px-4 py-3.5 text-right">Tiêu hao 7N qua</th>
+                  <th className="px-4 py-3.5 text-right">Dự kiến 7N tới</th>
+                  <th className="px-4 py-3.5 text-center">Còn đủ (ngày)</th>
+                  <th className="px-4 py-3.5 text-center">Mức độ</th>
+                  <th className="px-4 py-3.5 text-right">Đề xuất nhập</th>
+                  <th className="px-4 py-3.5 text-right">Chi phí dự kiến</th>
+                  <th className="px-4 py-3.5 text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-200">
+                {!forecastData?.items?.length ? (
+                  <tr>
+                    <td colSpan={9} className="text-center py-10 text-zinc-400 text-xs">
+                      {isLoadingForecast ? 'Đang tải bảng dự báo...' : 'Chưa có dữ liệu nguyên liệu để dự báo'}
+                    </td>
+                  </tr>
+                ) : (
+                  forecastData.items.map((item: any) => (
+                    <tr key={item.ingredientId} className="hover:bg-zinc-50 transition-colors">
+                      <td className="px-4 py-3.5 font-bold text-zinc-900">
+                        {item.name}
+                        <span className="ml-1.5 text-xs font-normal text-zinc-400">({item.unit})</span>
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-semibold text-zinc-700">
+                        {Number(item.currentStock).toLocaleString('vi-VN')}
+                      </td>
+                      <td className="px-4 py-3.5 text-right text-zinc-600">
+                        {Number(item.consumedLastPeriod).toLocaleString('vi-VN')}
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-semibold text-blue-700">
+                        {Number(item.projectedNeed7Days).toLocaleString('vi-VN')}
+                      </td>
+                      <td className="px-4 py-3.5 text-center font-bold text-zinc-700">
+                        {item.daysRemaining >= 99 ? '∞' : `${item.daysRemaining} ngày`}
+                      </td>
+                      <td className="px-4 py-3.5 text-center">
+                        {item.urgency === 'CRITICAL' ? (
+                          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-100 text-red-700">
+                            KHẨN CẤP
+                          </span>
+                        ) : item.urgency === 'WARNING' ? (
+                          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
+                            CẦN NHẬP
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">
+                            AN TOÀN
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-black text-indigo-700">
+                        {item.suggestedRestock > 0
+                          ? `+${Number(item.suggestedRestock).toLocaleString('vi-VN')} ${item.unit}`
+                          : '0'}
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-semibold text-zinc-800">
+                        {item.estimatedCost > 0 ? formatCurrency(item.estimatedCost) : '—'}
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        {item.suggestedRestock > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStockInForm({
+                                ingredientId: item.ingredientId,
+                                quantity: String(item.suggestedRestock),
+                                note: 'Nhập kho theo đề xuất AI dự báo 7 ngày',
+                              });
+                              setShowStockInModal(true);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                          >
+                            <PlusCircle size={13} />
+                            <span>Nhập theo gợi ý</span>
+                          </button>
+                        ) : (
+                          <span className="text-xs text-zinc-400">Đủ dùng</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

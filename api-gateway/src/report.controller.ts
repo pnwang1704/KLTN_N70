@@ -134,4 +134,17 @@ export class ReportController {
   ) {
     return this.reportingClient.send('report_ai_chat', body || {});
   }
+
+  @Roles('ADMIN', 'MANAGER')
+  @Post('ai-inventory-forecast')
+  getAiInventoryForecast(
+    @Body()
+    body: {
+      branchId?: string;
+      lookbackDays?: number;
+      forceRefresh?: boolean;
+    },
+  ) {
+    return this.reportingClient.send('report_ai_inventory_forecast', body || {});
+  }
 }
