@@ -1,5 +1,6 @@
-import { Controller, Post, Body, Get, Patch, Param, Query, Inject, ForbiddenException, Req } from '@nestjs/common';
+import { Controller, Post, Body, Get, Patch, Param, Query, Inject, ForbiddenException, HttpException, HttpStatus, Req } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
+import { firstValueFrom } from 'rxjs';
 import { LoginDto, CreateUserDto, ToggleUserStatusDto } from './dto/auth.dto';
 import { Public } from './common/decorators/public.decorator';
 import { Roles } from './common/decorators/roles.decorator';
@@ -12,8 +13,17 @@ export class AuthController {
 
   @Public()
   @Post('login')
-  login(@Body() loginDto: LoginDto) {
-    return this.authClient.send('auth_login', loginDto);
+  async login(@Body() loginDto: LoginDto) {
+    try {
+      return await firstValueFrom(this.authClient.send('auth_login', loginDto));
+    } catch (err: any) {
+      const status = Number(err?.statusCode || err?.status || HttpStatus.UNAUTHORIZED);
+      const message =
+        err?.message && err.message !== 'Internal server error'
+          ? err.message
+          : 'Tài khoản hoặc mật khẩu không đúng';
+      throw new HttpException(message, status >= 400 && status < 600 ? status : HttpStatus.UNAUTHORIZED);
+    }
   }
 
   @Roles('ADMIN', 'MANAGER')

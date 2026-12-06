@@ -1,0 +1,24 @@
+{
+  "name": "project_kltn_n70",
+  "version": "1.0.0",
+  "description": "Dự án Hệ thống Quản lý Vận hành Bán hàng F&B (Food & Beverage) hiện đại, tích hợp KDS (Kitchen Display System), QR Order tại bàn, POS (Point of Sale), Quản lý Ca làm việc động và Chấm công Sinh trắc học bằng Trí tuệ Nhân tạo (Client-side AI Face Recognition). Hệ thống được xây dựng theo kiến trúc Microservices với Node.js (NestJS), React 19 (Vite), PostgreSQL, RabbitMQ, Socket.IO, và được đóng gói hoàn toàn bằng Docker Compose.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pnwang1704/KLTN_N70.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/pnwang1704/KLTN_N70/issues"
+  },
+  "homepage": "https://github.com/pnwang1704/KLTN_N70#readme"
+}
