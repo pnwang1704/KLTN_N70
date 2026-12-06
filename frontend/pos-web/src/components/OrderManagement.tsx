@@ -1087,22 +1087,36 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({
             </div>
 
             <div className="p-6 overflow-y-auto flex-1 space-y-4">
-              {/* Đổi loại đơn & Số bàn */}
+              {/* Cảnh báo nếu đơn có món bếp đang pha chế hoặc đã hoàn thành */}
+              {(() => {
+                const startedItems = (editingOrder.items || []).filter(
+                  (it: any) => it.itemStatus === 'IN_PROGRESS' || it.itemStatus === 'COMPLETED',
+                );
+                if (startedItems.length === 0) return null;
+                return (
+                  <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-start gap-2">
+                    <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <strong>Lưu ý tiến độ Bếp/Bar:</strong> Đơn hàng hiện có{' '}
+                      <strong>{startedItems.length} món</strong> đã bắt đầu pha chế hoặc hoàn thành (
+                      {startedItems
+                        .map((it: any) => `${it.productName} [${it.itemStatus === 'COMPLETED' ? 'Đã xong' : 'Đang làm'}]`)
+                        .join(', ')}
+                      ). Vui lòng báo trực tiếp cho Bếp nếu xóa/giảm các món này.
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Thông tin hình thức phục vụ (chỉ đọc) & Chuyển bàn */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-zinc-50 rounded-2xl border border-zinc-200">
                 <div>
                   <label className="block text-[11px] font-bold uppercase text-zinc-500 mb-1">
                     Hình thức phục vụ
                   </label>
-                  <select
-                    value={editOrderType}
-                    onChange={(e) =>
-                      setEditOrderType(e.target.value as 'AT_TABLE' | 'TAKE_AWAY')
-                    }
-                    className="w-full px-3 py-2 bg-white border border-zinc-300 rounded-xl text-xs font-bold"
-                  >
-                    <option value="AT_TABLE">Phục vụ tại bàn</option>
-                    <option value="TAKE_AWAY">Khách mang về</option>
-                  </select>
+                  <div className="w-full px-3 py-2 bg-zinc-100 border border-zinc-200 rounded-xl text-xs font-bold text-zinc-700">
+                    {editOrderType === 'AT_TABLE' ? 'Phục vụ tại bàn' : 'Khách mang về'}
+                  </div>
                 </div>
 
                 {editOrderType === 'AT_TABLE' && (
@@ -1304,6 +1318,22 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({
                 </strong>
                 . Sau khi hủy, bàn sẽ được giải phóng về trạng thái trống và thông báo hủy xuống bếp KDS.
               </div>
+
+              {(() => {
+                const startedItems = (cancellingOrder.items || []).filter(
+                  (it: any) => it.itemStatus === 'IN_PROGRESS' || it.itemStatus === 'COMPLETED',
+                );
+                if (startedItems.length === 0) return null;
+                return (
+                  <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-start gap-2">
+                    <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <strong>Cảnh báo hao hụt Bếp/Bar:</strong> Có{' '}
+                      <strong>{startedItems.length} món</strong> trong đơn này Bếp đang làm hoặc đã pha xong. Vui lòng ghi rõ lý do hủy để quản lý đối soát nguyên liệu thực tế.
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div>
                 <label className="block text-xs font-bold text-zinc-700 mb-2">

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { X, Users, CheckCircle, RefreshCw, Receipt, QrCode } from 'lucide-react';
+import { X, Users, CheckCircle, RefreshCw, Receipt, QrCode, Plus } from 'lucide-react';
 import { io } from 'socket.io-client';
 import api from '../lib/axios';
 import { formatCurrency } from '../lib/utils';
@@ -9,7 +9,7 @@ import { TableQrModal } from './TableQrModal';
 interface TableMapProps {
   branchId: string;
   branchName?: string;
-  onSelectTable: (tableId: string) => void;
+  onSelectTable: (tableId: string, isAddingToOccupied?: boolean) => void;
   onPayTable: (orderId: string, totalAmount: number, orderData?: any) => void;
   onManageTableOrders?: (tableId: string) => void;
   onClose: () => void;
@@ -178,7 +178,7 @@ export const TableMap: React.FC<TableMapProps> = ({
     if (tableOrders.length > 0) {
       openTableSummaryModal(tableId, activeOrders);
     } else {
-      onSelectTable(tableId);
+      onSelectTable(tableId, false);
     }
   };
 
@@ -456,58 +456,74 @@ export const TableMap: React.FC<TableMapProps> = ({
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 border-t border-zinc-200 bg-zinc-50/50 flex gap-2.5 shrink-0">
-              <button 
-                onClick={() => setSelectedOccupiedTable(null)}
-                className="px-4 py-3 bg-zinc-100 text-zinc-700 font-bold rounded-xl hover:bg-zinc-200 transition-colors cursor-pointer text-xs sm:text-sm"
-              >
-                Đóng
-              </button>
-              {onManageTableOrders && (
+            <div className="p-4 border-t border-zinc-200 bg-zinc-50/50 flex flex-col gap-2.5 shrink-0">
+              <div className="flex gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
                     const targetTable = selectedOccupiedTable.tableId;
                     setSelectedOccupiedTable(null);
-                    onClose();
-                    onManageTableOrders(targetTable);
+                    onSelectTable(targetTable, true);
                   }}
-                  className="flex-1 py-3 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold rounded-xl transition-colors cursor-pointer text-xs sm:text-sm"
+                  className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl flex items-center justify-center gap-1.5 active:scale-95 transition-all shadow-md cursor-pointer text-xs sm:text-sm"
                 >
-                  Sửa / Hủy đơn bàn
+                  <Plus size={18} />
+                  <span>Gọi thêm món</span>
                 </button>
-              )}
-              <button 
-                disabled={!selectedOccupiedTable.confirmedOrders || selectedOccupiedTable.confirmedOrders.length === 0}
-                onClick={() => {
-                  const amount = Math.round(Number(selectedOccupiedTable.totalAmount || 0));
-                  onPayTable(
-                    selectedOccupiedTable.primaryOrderId,
-                    amount,
-                    {
-                      tableId: selectedOccupiedTable.tableId,
-                      branchId,
-                      orderIds: selectedOccupiedTable.allOrderIds,
-                      orders: selectedOccupiedTable.confirmedOrders,
-                      items: selectedOccupiedTable.allItems,
-                      totalAmount: amount,
-                      finalAmount: amount,
-                      orderType: 'AT_TABLE',
-                      orderCode: selectedOccupiedTable.confirmedOrders?.[0]?.orderCode,
-                    }
-                  );
-                  setSelectedOccupiedTable(null);
-                  onClose();
-                }}
-                className="flex-[2] py-3 bg-blue-600 text-white font-bold rounded-xl flex items-center justify-center gap-2 hover:bg-blue-700 active:scale-95 transition-all shadow-md cursor-pointer text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <CheckCircle size={18} />
-                <span>
-                  {selectedOccupiedTable.confirmedOrders?.length > 0
-                    ? 'Thanh toán bàn này'
-                    : 'Duyệt đơn QR trước khi thanh toán'}
-                </span>
-              </button>
+                <button 
+                  disabled={!selectedOccupiedTable.confirmedOrders || selectedOccupiedTable.confirmedOrders.length === 0}
+                  onClick={() => {
+                    const amount = Math.round(Number(selectedOccupiedTable.totalAmount || 0));
+                    onPayTable(
+                      selectedOccupiedTable.primaryOrderId,
+                      amount,
+                      {
+                        tableId: selectedOccupiedTable.tableId,
+                        branchId,
+                        orderIds: selectedOccupiedTable.allOrderIds,
+                        orders: selectedOccupiedTable.confirmedOrders,
+                        items: selectedOccupiedTable.allItems,
+                        totalAmount: amount,
+                        finalAmount: amount,
+                        orderType: 'AT_TABLE',
+                        orderCode: selectedOccupiedTable.confirmedOrders?.[0]?.orderCode,
+                      }
+                    );
+                    setSelectedOccupiedTable(null);
+                    onClose();
+                  }}
+                  className="flex-[1.3] py-3 bg-blue-600 text-white font-bold rounded-xl flex items-center justify-center gap-2 hover:bg-blue-700 active:scale-95 transition-all shadow-md cursor-pointer text-xs sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <CheckCircle size={18} />
+                  <span>
+                    {selectedOccupiedTable.confirmedOrders?.length > 0
+                      ? 'Thanh toán bàn này'
+                      : 'Duyệt đơn QR trước khi thanh toán'}
+                  </span>
+                </button>
+              </div>
+              <div className="flex gap-2.5">
+                <button 
+                  onClick={() => setSelectedOccupiedTable(null)}
+                  className="px-5 py-2.5 bg-zinc-100 text-zinc-700 font-bold rounded-xl hover:bg-zinc-200 transition-colors cursor-pointer text-xs sm:text-sm"
+                >
+                  Đóng
+                </button>
+                {onManageTableOrders && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetTable = selectedOccupiedTable.tableId;
+                      setSelectedOccupiedTable(null);
+                      onClose();
+                      onManageTableOrders(targetTable);
+                    }}
+                    className="flex-1 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold rounded-xl transition-colors cursor-pointer text-xs sm:text-sm"
+                  >
+                    Sửa / Hủy đơn bàn
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

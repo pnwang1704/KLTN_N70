@@ -43,6 +43,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   } = useCart();
   const { holdOrder } = useHeldOrders();
   const [showTableMap, setShowTableMap] = useState(false);
+  const [isAddingToOccupiedTable, setIsAddingToOccupiedTable] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<{ title?: string; message: string; subMessage?: string } | null>(null);
   const [warningMsg, setWarningMsg] = useState<{ title?: string; message: string } | null>(null);
@@ -123,6 +124,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   useEffect(() => {
     if (cart.length === 0) {
       setTableId('');
+      setIsAddingToOccupiedTable(false);
       setDiscountInput('');
       setVoucherInput('');
       setAppliedVoucher(null);
@@ -260,12 +262,15 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       await api.post('/orders', payload);
       
       setSuccessMsg({
-        title: 'Đã gửi đơn cho bếp',
-        message: 'Đơn hàng đã được chuyển tới bếp thành công!',
+        title: isAddingToOccupiedTable ? 'Đã gửi món gọi thêm cho bếp' : 'Đã gửi đơn cho bếp',
+        message: isAddingToOccupiedTable
+          ? `Các món gọi thêm cho Bàn ${tableId} đã được chuyển tới bếp thành công!`
+          : 'Đơn hàng đã được chuyển tới bếp thành công!',
         subMessage: 'Nhân viên bếp sẽ nhận được thông báo ngay lập tức.'
       });
       clearCart();
       setTableId('');
+      setIsAddingToOccupiedTable(false);
       setDiscountInput('');
       setVoucherInput('');
       setAppliedVoucher(null);
@@ -339,7 +344,10 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       <div className="p-4 border-b border-zinc-200">
         <div className="flex bg-zinc-100 p-1 rounded-xl mb-3">
           <button 
-            onClick={() => setOrderType('TAKE_AWAY')}
+            onClick={() => {
+              setOrderType('TAKE_AWAY');
+              setIsAddingToOccupiedTable(false);
+            }}
             className={cn("flex-1 py-2 text-sm font-semibold rounded-lg transition-colors", orderType === 'TAKE_AWAY' ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500")}
           >
             Mang về
@@ -352,25 +360,43 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           </button>
         </div>
         {orderType === 'AT_TABLE' && (
-          <div className="flex items-center gap-2">
-            <input 
-              type="text" 
-              placeholder={isAllBranchesMode ? "Vui lòng chọn chi nhánh trước..." : "Chọn bàn hoặc nhập..."}
-              value={tableId ? `Bàn ${tableId}` : ''}
-              readOnly
-              disabled={isAllBranchesMode}
-              className="w-full px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-semibold text-zinc-900 focus:outline-none focus:border-blue-500 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              onClick={() => !isAllBranchesMode && setShowTableMap(true)}
-            />
-            <button 
-              type="button"
-              disabled={isAllBranchesMode}
-              onClick={() => setShowTableMap(true)}
-              className="p-2 bg-blue-100 text-blue-600 rounded-lg hover:bg-blue-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              title={isAllBranchesMode ? "Vui lòng chọn một chi nhánh cụ thể" : "Mở sơ đồ bàn"}
-            >
-              <LayoutGrid size={20} />
-            </button>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <input 
+                type="text" 
+                placeholder={isAllBranchesMode ? "Vui lòng chọn chi nhánh trước..." : "Chọn bàn hoặc nhập..."}
+                value={tableId ? `Bàn ${tableId}` : ''}
+                readOnly
+                disabled={isAllBranchesMode}
+                className="w-full px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-semibold text-zinc-900 focus:outline-none focus:border-blue-500 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                onClick={() => !isAllBranchesMode && setShowTableMap(true)}
+              />
+              <button 
+                type="button"
+                disabled={isAllBranchesMode}
+                onClick={() => setShowTableMap(true)}
+                className="p-2 bg-blue-100 text-blue-600 rounded-lg hover:bg-blue-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                title={isAllBranchesMode ? "Vui lòng chọn một chi nhánh cụ thể" : "Mở sơ đồ bàn"}
+              >
+                <LayoutGrid size={20} />
+              </button>
+            </div>
+            {tableId && isAddingToOccupiedTable && (
+              <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+                <span>Đang gọi thêm món cho Bàn {tableId}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTableId('');
+                    setIsAddingToOccupiedTable(false);
+                  }}
+                  className="text-emerald-600 hover:text-emerald-900 cursor-pointer p-0.5"
+                  title="Bỏ chọn bàn"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -379,8 +405,10 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         <TableMap 
           branchId={branchId || '1'}
           branchName={branchName}
-          onSelectTable={(id) => {
+          onSelectTable={(id, isOccupied) => {
+            setOrderType('AT_TABLE');
             setTableId(id);
+            setIsAddingToOccupiedTable(Boolean(isOccupied));
             setShowTableMap(false);
           }}
           onPayTable={(id, total, orderObj) => {
@@ -725,21 +753,34 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
               type="button"
               onClick={handleSendToKitchen}
               disabled={isAllBranchesMode || isSubmitting || cart.length === 0}
-              className="flex-1 py-3 bg-zinc-100 text-zinc-900 font-bold rounded-xl flex items-center justify-center gap-1.5 hover:bg-zinc-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-xs sm:text-sm active:scale-95"
-              title={isAllBranchesMode ? "Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng" : "Gửi đơn cho bếp"}
+              className={cn(
+                "py-3 font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-xs sm:text-sm active:scale-95",
+                isAddingToOccupiedTable
+                  ? "flex-[1.6] bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/20"
+                  : "flex-1 bg-zinc-100 text-zinc-900 hover:bg-zinc-200"
+              )}
+              title={
+                isAllBranchesMode
+                  ? "Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng"
+                  : isAddingToOccupiedTable
+                  ? `Gửi món gọi thêm cho Bàn ${tableId}`
+                  : "Gửi đơn cho bếp"
+              }
             >
-              <Send size={16} /> Gửi bếp
+              <Send size={16} /> {isAddingToOccupiedTable && tableId ? `Gửi bếp (Bàn ${tableId})` : 'Gửi bếp'}
             </button>
           )}
-          <button 
-            type="button"
-            onClick={handlePaymentClick}
-            disabled={isAllBranchesMode || isSubmitting || cart.length === 0}
-            className="flex-[1.4] py-3 bg-blue-600 text-white font-bold rounded-xl flex items-center justify-center gap-1.5 hover:bg-blue-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-md shadow-blue-600/20 text-xs sm:text-sm active:scale-95"
-            title={isAllBranchesMode ? "Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng" : "Thanh toán đơn hàng"}
-          >
-            <CreditCard size={16} /> Thanh toán
-          </button>
+          {!isAddingToOccupiedTable && (
+            <button 
+              type="button"
+              onClick={handlePaymentClick}
+              disabled={isAllBranchesMode || isSubmitting || cart.length === 0}
+              className="flex-[1.4] py-3 bg-blue-600 text-white font-bold rounded-xl flex items-center justify-center gap-1.5 hover:bg-blue-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-md shadow-blue-600/20 text-xs sm:text-sm active:scale-95"
+              title={isAllBranchesMode ? "Vui lòng chọn một chi nhánh cụ thể để thực hiện bán hàng" : "Thanh toán đơn hàng"}
+            >
+              <CreditCard size={16} /> Thanh toán
+            </button>
+          )}
         </div>
       </div>
 
