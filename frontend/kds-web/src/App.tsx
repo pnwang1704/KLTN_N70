@@ -19,7 +19,11 @@ function App() {
     if (storedUser && token) {
       const parsed = JSON.parse(storedUser);
       setUser(parsed);
-      if (parsed?.branchId && !localStorage.getItem('kds_branch_id')) {
+      if (parsed?.role !== 'ADMIN') {
+        const assignedBranch = String(parsed?.branchId || '1');
+        setSelectedBranchId(assignedBranch);
+        localStorage.setItem('kds_branch_id', assignedBranch);
+      } else if (parsed?.branchId && !localStorage.getItem('kds_branch_id')) {
         setSelectedBranchId(String(parsed.branchId));
       }
     }
@@ -42,13 +46,28 @@ function App() {
     return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
   }, []);
 
-  const branchId = selectedBranchId || user?.branchId || '1';
+  const isAdmin = user?.role === 'ADMIN';
+  const branchId = isAdmin
+    ? (selectedBranchId || String(user?.branchId || '1'))
+    : String(user?.branchId || '1');
   const [filter, setFilter] = useState('ALL');
   const { isConnected, orders, updateItemStatusState } = useSocket(branchId);
 
   const handleChangeBranch = (newBranchId: string) => {
+    if (!isAdmin) return;
     setSelectedBranchId(String(newBranchId));
     localStorage.setItem('kds_branch_id', String(newBranchId));
+  };
+
+  const handleLoginSuccess = (u: any) => {
+    setUser(u);
+    if (u?.role !== 'ADMIN') {
+      const assignedBranch = String(u?.branchId || '1');
+      setSelectedBranchId(assignedBranch);
+      localStorage.setItem('kds_branch_id', assignedBranch);
+    } else if (u?.branchId && !localStorage.getItem('kds_branch_id')) {
+      setSelectedBranchId(String(u.branchId));
+    }
   };
 
   const handleUpdateItemStatus = async (orderId: string, itemId: string, status: string) => {
@@ -68,7 +87,7 @@ function App() {
   };
 
   if (!user) {
-    return <LoginScreen onLoginSuccess={(u) => setUser(u)} />;
+    return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
   }
 
   return (

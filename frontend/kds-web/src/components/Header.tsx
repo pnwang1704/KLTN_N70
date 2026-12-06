@@ -29,9 +29,16 @@ export const Header: React.FC<HeaderProps> = ({
   selectedBranchId,
   onChangeBranch,
 }) => {
+  const isAdmin = user?.role === 'ADMIN';
+  const currentBranch = branches.find((b) => String(b.id) === String(selectedBranchId));
+  const currentBranchLabel = currentBranch
+    ? `${currentBranch.code ? `${currentBranch.code} - ` : ''}${currentBranch.name}`
+    : `Chi nhánh ${selectedBranchId}`;
+
   const handleLogout = () => {
     localStorage.removeItem('kds_token');
     localStorage.removeItem('kds_user');
+    localStorage.removeItem('kds_branch_id');
     onLogout();
   };
 
@@ -60,7 +67,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center gap-2">
           <Building2 size={16} className="text-emerald-500" />
           <span className="text-sm text-zinc-400">Chi nhánh:</span>
-          {branches.length > 0 ? (
+          {isAdmin && branches.length > 0 ? (
             <select
               value={String(selectedBranchId)}
               onChange={(e) => onChangeBranch(e.target.value)}
@@ -74,8 +81,8 @@ export const Header: React.FC<HeaderProps> = ({
               ))}
             </select>
           ) : (
-            <span className="bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-center text-sm font-bold text-emerald-500">
-              {selectedBranchId}
+            <span className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-sm font-bold text-emerald-400">
+              {currentBranchLabel}
             </span>
           )}
           <span className="text-sm text-zinc-400 ml-2">Đầu bếp: <span className="font-bold text-zinc-200 capitalize">{user?.username}</span></span>
