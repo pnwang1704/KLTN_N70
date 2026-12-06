@@ -82,7 +82,7 @@ function App() {
   useEffect(() => {
     if (user) {
       fetchBranches();
-      if (user.role !== 'ADMIN' && user.role !== 'MANAGER' && user.branchId) {
+      if (user.role !== 'ADMIN' && user.branchId) {
         setActiveBranchId(String(user.branchId));
       }
     }
@@ -202,7 +202,7 @@ function App() {
         )}
 
       {activeTab === 'BRANCHES' &&
-        (user?.role === 'ADMIN' || user?.role === 'MANAGER') && (
+        user?.role === 'ADMIN' && (
           <BranchManagement
             activeBranchId={branchId}
             onSelectActiveBranch={(id) => {
