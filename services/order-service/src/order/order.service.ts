@@ -147,6 +147,11 @@ export class OrderService {
           productName: item.productName,
           size: item.size || 'M',
           quantity: item.quantity,
+          toppings: (item.toppings || []).map(t => ({
+            toppingId: t.toppingId,
+            toppingName: t.toppingName,
+            quantity: Number(t.quantity || 1),
+          })),
         })),
       });
     }
@@ -208,6 +213,11 @@ export class OrderService {
         productName: item.productName,
         size: item.size || 'M',
         quantity: item.quantity,
+        toppings: (item.toppings || []).map(t => ({
+          toppingId: t.toppingId,
+          toppingName: t.toppingName,
+          quantity: Number(t.quantity || 1),
+        })),
       })),
     });
     this.eventsGateway.emitQrOrderUpdated(savedOrder.branchId, {

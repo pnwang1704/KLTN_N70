@@ -37,6 +37,7 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
   const [transactions, setTransactions] = useState<any[]>([]);
   const [recipes, setRecipes] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>(mockProducts);
+  const [toppings, setToppings] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
   // Tab 4 (AI Dự báo Nhập kho) State
@@ -45,7 +46,9 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
   const [forecastError, setForecastError] = useState<string | null>(null);
 
   // Tab 2 (Thiết lập Công thức / BOM) State
+  const [bomTargetType, setBomTargetType] = useState<'PRODUCT' | 'TOPPING'>('PRODUCT');
   const [selectedProductId, setSelectedProductId] = useState<string>('P1');
+  const [selectedToppingId, setSelectedToppingId] = useState<string>('T1');
   const [productSearch, setProductSearch] = useState<string>('');
   const [bomRows, setBomRows] = useState<RecipeItemRow[]>([]);
   const [isSavingBom, setIsSavingBom] = useState<boolean>(false);
@@ -76,7 +79,7 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
   const fetchData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [ingRes, stockRes, lowStockRes, txRes, recRes, prodRes] =
+      const [ingRes, stockRes, lowStockRes, txRes, recRes, prodRes, topRes] =
         await Promise.allSettled([
           api.get(`/inventory/ingredients?branchId=${branchId}`),
           api.get(`/inventory/stocks/${branchId}`),
@@ -84,6 +87,7 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
           api.get(`/inventory/logs?branchId=${branchId}&limit=100`),
           api.get('/inventory/recipes'),
           api.get('/products'),
+          api.get('/toppings?includeInactive=true'),
         ]);
 
       if (ingRes.status === 'fulfilled') {
@@ -103,6 +107,16 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
       }
       if (prodRes.status === 'fulfilled' && Array.isArray(prodRes.value.data) && prodRes.value.data.length > 0) {
         setProducts(prodRes.value.data);
+      }
+      if (topRes.status === 'fulfilled' && Array.isArray(topRes.value.data)) {
+        setToppings(topRes.value.data);
+        if (topRes.value.data.length > 0) {
+          setSelectedToppingId((prev) =>
+            topRes.value.data.some((t: any) => String(t.id) === String(prev))
+              ? prev
+              : String(topRes.value.data[0].id),
+          );
+        }
       }
     } catch (err) {
       console.error('Error fetching inventory data:', err);
@@ -172,13 +186,18 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
     };
   }, [branchId, fetchData]);
 
-  // Khi người dùng chọn món ở cột trái Tab 2 -> nạp công thức hiện tại của món đó (size chuẩn M)
+  // Khi người dùng chọn món hoặc topping ở cột trái Tab 2 -> nạp công thức hiện tại
   useEffect(() => {
+    const targetKey =
+      bomTargetType === 'PRODUCT'
+        ? String(selectedProductId)
+        : `TOPPING:${selectedToppingId}`;
+    const preferredSize = bomTargetType === 'PRODUCT' ? 'M' : 'DEFAULT';
+
     const matchedRecipe =
       recipes.find(
-        (r) => String(r.productId) === String(selectedProductId) && r.size === 'M',
-      ) ||
-      recipes.find((r) => String(r.productId) === String(selectedProductId));
+        (r) => String(r.productId) === targetKey && r.size === preferredSize,
+      ) || recipes.find((r) => String(r.productId) === targetKey);
 
     if (matchedRecipe && Array.isArray(matchedRecipe.items)) {
       setBomRows(
@@ -190,7 +209,7 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
     } else {
       setBomRows([]);
     }
-  }, [selectedProductId, recipes]);
+  }, [bomTargetType, selectedProductId, selectedToppingId, recipes]);
 
   const handleOpenQuickStockIn = (ingredientId?: string) => {
     setStockInForm({
@@ -338,22 +357,31 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
   };
 
   const handleSaveBomRecipe = async () => {
-    if (!selectedProductId) return;
+    const isTopping = bomTargetType === 'TOPPING';
+    const targetKey = isTopping
+      ? `TOPPING:${selectedToppingId}`
+      : selectedProductId;
+    if (!targetKey) return;
     setIsSavingBom(true);
     try {
-      await api.put(`/inventory/recipes/${selectedProductId}`, {
+      await api.put(`/inventory/recipes/${encodeURIComponent(targetKey)}`, {
+        ...(isTopping ? { size: 'DEFAULT' } : {}),
         items: bomRows.filter((r) => r.ingredientId && r.quantity > 0),
       });
       await fetchData();
-      const prodObj = products.find((p) => String(p.id) === String(selectedProductId));
+      const targetName = isTopping
+        ? toppings.find((t) => String(t.id) === String(selectedToppingId))?.name ||
+          selectedToppingId
+        : products.find((p) => String(p.id) === String(selectedProductId))?.name ||
+          selectedProductId;
       setSuccessModal({
         title: 'Lưu công thức thành công',
-        message: `Đã cập nhật công thức định lượng cho món "${prodObj?.name || selectedProductId}"!`,
+        message: `Đã cập nhật công thức định lượng cho ${isTopping ? 'topping' : 'món'} "${targetName}"!`,
         subMessage: 'Hệ thống sẽ tự động trừ kho theo định lượng mới khi có đơn hàng.',
       });
     } catch (err: any) {
       const msg =
-        err?.response?.data?.message || 'Không thể lưu công thức món ăn.';
+        err?.response?.data?.message || 'Không thể lưu công thức định lượng.';
       setErrorModal({
         title: 'Lỗi lưu công thức',
         error: Array.isArray(msg) ? msg.join(', ') : String(msg),
@@ -385,6 +413,25 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
   const selectedProductObj = products.find(
     (p) => String(p.id) === String(selectedProductId),
   );
+  const selectedToppingObj = toppings.find(
+    (t) => String(t.id) === String(selectedToppingId),
+  );
+  const activeBomTarget =
+    bomTargetType === 'PRODUCT'
+      ? selectedProductObj
+        ? {
+            id: String(selectedProductObj.id),
+            name: selectedProductObj.name,
+            price: Number(selectedProductObj.basePrice || 0),
+          }
+        : null
+      : selectedToppingObj
+        ? {
+            id: String(selectedToppingObj.id),
+            name: selectedToppingObj.name,
+            price: Number(selectedToppingObj.price || 0),
+          }
+        : null;
 
   const estimatedCogs = bomRows.reduce((sum, r) => {
     const ing = getIngById(r.ingredientId);
@@ -392,7 +439,7 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
     return sum + Math.round(Number(r.quantity || 0) * cost);
   }, 0);
 
-  const sellPrice = Number(selectedProductObj?.basePrice || 0);
+  const sellPrice = Number(activeBomTarget?.price || 0);
   const estimatedProfit = Math.max(0, sellPrice - estimatedCogs);
   const profitMarginPct =
     sellPrice > 0 ? Math.round((estimatedProfit / sellPrice) * 100) : 0;
@@ -405,6 +452,18 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
         r.items.length > 0,
     );
   };
+
+  const hasRecipeForTopping = (tid: string) =>
+    hasRecipeForProduct(`TOPPING:${tid}`);
+
+  const filteredToppingsForBom = toppings.filter((t) => {
+    if (!productSearch.trim()) return true;
+    const q = productSearch.trim().toLowerCase();
+    return (
+      String(t.name || '').toLowerCase().includes(q) ||
+      String(t.id || '').toLowerCase().includes(q)
+    );
+  });
 
   const filteredProductsForBom = products.filter((p) => {
     if (!productSearch.trim()) return true;
@@ -653,12 +712,44 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
           {/* CỘT TRÁI (5/12): Danh sách các món ăn/đồ uống */}
           <div className="lg:col-span-5 bg-white rounded-2xl border border-zinc-200 shadow-xs flex flex-col h-[620px] overflow-hidden">
             <div className="p-4 border-b border-zinc-200 bg-zinc-50/70 space-y-2.5">
+              <div className="flex bg-zinc-200/70 p-1 rounded-xl gap-1">
+                <button
+                  type="button"
+                  onClick={() => setBomTargetType('PRODUCT')}
+                  className={cn(
+                    'flex-1 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer',
+                    bomTargetType === 'PRODUCT'
+                      ? 'bg-white text-zinc-900 shadow-2xs'
+                      : 'text-zinc-600 hover:text-zinc-900',
+                  )}
+                >
+                  Món chính ({products.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBomTargetType('TOPPING')}
+                  className={cn(
+                    'flex-1 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer',
+                    bomTargetType === 'TOPPING'
+                      ? 'bg-white text-zinc-900 shadow-2xs'
+                      : 'text-zinc-600 hover:text-zinc-900',
+                  )}
+                >
+                  Topping ({toppings.length})
+                </button>
+              </div>
+
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-sm text-zinc-900">
-                  Danh sách Món ăn / Đồ uống ({products.length})
+                  {bomTargetType === 'PRODUCT'
+                    ? 'Danh sách Món ăn / Đồ uống'
+                    : 'Danh sách Topping'}
                 </h3>
                 <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                  {products.filter((p) => hasRecipeForProduct(p.id)).length}/{products.length} đã có công thức
+                  {bomTargetType === 'PRODUCT'
+                    ? `${products.filter((p) => hasRecipeForProduct(p.id)).length}/${products.length}`
+                    : `${toppings.filter((t) => hasRecipeForTopping(t.id)).length}/${toppings.length}`}{' '}
+                  đã có công thức
                 </span>
               </div>
 
@@ -671,75 +762,122 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
                   type="text"
                   value={productSearch}
                   onChange={(e) => setProductSearch(e.target.value)}
-                  placeholder="Tìm kiếm món ăn theo tên hoặc mã..."
+                  placeholder={
+                    bomTargetType === 'PRODUCT'
+                      ? 'Tìm kiếm món ăn theo tên hoặc mã...'
+                      : 'Tìm kiếm topping theo tên hoặc mã...'
+                  }
                   className="w-full pl-8 pr-3 py-2 bg-white border border-zinc-200 rounded-xl text-xs focus:outline-none focus:border-blue-500"
                 />
               </div>
             </div>
 
             <div className="flex-1 overflow-y-auto divide-y divide-zinc-100 p-2">
-              {filteredProductsForBom.map((prod) => {
-                const isSelected = String(prod.id) === String(selectedProductId);
-                const configured = hasRecipeForProduct(prod.id);
+              {bomTargetType === 'PRODUCT'
+                ? filteredProductsForBom.map((prod) => {
+                    const isSelected = String(prod.id) === String(selectedProductId);
+                    const configured = hasRecipeForProduct(prod.id);
 
-                return (
-                  <button
-                    key={prod.id}
-                    type="button"
-                    onClick={() => setSelectedProductId(String(prod.id))}
-                    className={cn(
-                      'w-full p-3 rounded-xl flex items-center justify-between gap-3 text-left transition-all cursor-pointer',
-                      isSelected
-                        ? 'bg-blue-50 border border-blue-300 shadow-2xs'
-                        : 'hover:bg-zinc-50 border border-transparent',
-                    )}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src={prod.imageUrl}
-                        alt={prod.name}
-                        referrerPolicy="no-referrer"
-                        className="w-11 h-11 rounded-xl object-cover bg-zinc-100 shrink-0 border border-zinc-200"
-                      />
-                      <div className="min-w-0">
-                        <div className="font-bold text-xs sm:text-sm text-zinc-900 truncate">
-                          {prod.name}
+                    return (
+                      <button
+                        key={prod.id}
+                        type="button"
+                        onClick={() => setSelectedProductId(String(prod.id))}
+                        className={cn(
+                          'w-full p-3 rounded-xl flex items-center justify-between gap-3 text-left transition-all cursor-pointer',
+                          isSelected
+                            ? 'bg-blue-50 border border-blue-300 shadow-2xs'
+                            : 'hover:bg-zinc-50 border border-transparent',
+                        )}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={prod.imageUrl}
+                            alt={prod.name}
+                            referrerPolicy="no-referrer"
+                            className="w-11 h-11 rounded-xl object-cover bg-zinc-100 shrink-0 border border-zinc-200"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-xs sm:text-sm text-zinc-900 truncate">
+                              {prod.name}
+                            </div>
+                            <div className="text-[11px] text-zinc-500 mt-0.5">
+                              Mã: <strong>#{prod.id}</strong> • Giá bán:{' '}
+                              <strong className="text-blue-600">
+                                {formatCurrency(prod.basePrice)}
+                              </strong>
+                            </div>
+                          </div>
                         </div>
-                        <div className="text-[11px] text-zinc-500 mt-0.5">
-                          Mã: <strong>#{prod.id}</strong> • Giá bán:{' '}
-                          <strong className="text-blue-600">
-                            {formatCurrency(prod.basePrice)}
-                          </strong>
-                        </div>
-                      </div>
-                    </div>
 
-                    {configured ? (
-                      <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
-                        <CheckCircle2 size={12} /> Đã có công thức
-                      </span>
-                    ) : (
-                      <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-bold">
-                        Chưa thiết lập
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+                        {configured ? (
+                          <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                            <CheckCircle2 size={12} /> Đã có công thức
+                          </span>
+                        ) : (
+                          <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-bold">
+                            Chưa thiết lập
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                : filteredToppingsForBom.map((top) => {
+                    const isSelected = String(top.id) === String(selectedToppingId);
+                    const configured = hasRecipeForTopping(top.id);
+
+                    return (
+                      <button
+                        key={top.id}
+                        type="button"
+                        onClick={() => setSelectedToppingId(String(top.id))}
+                        className={cn(
+                          'w-full p-3 rounded-xl flex items-center justify-between gap-3 text-left transition-all cursor-pointer',
+                          isSelected
+                            ? 'bg-blue-50 border border-blue-300 shadow-2xs'
+                            : 'hover:bg-zinc-50 border border-transparent',
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-xs sm:text-sm text-zinc-900 truncate">
+                            {top.name}
+                          </div>
+                          <div className="text-[11px] text-zinc-500 mt-0.5">
+                            Mã: <strong>#{top.id}</strong> • Giá thêm:{' '}
+                            <strong className="text-blue-600">
+                              +{formatCurrency(Number(top.price || 0))}
+                            </strong>
+                          </div>
+                        </div>
+
+                        {configured ? (
+                          <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                            <CheckCircle2 size={12} /> Đã có công thức
+                          </span>
+                        ) : (
+                          <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-bold">
+                            Chưa thiết lập
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
             </div>
           </div>
 
           {/* CỘT PHẢI (7/12): Chỉnh sửa định lượng nguyên liệu & Tính giá vốn COGS */}
           <div className="lg:col-span-7 bg-white rounded-2xl border border-zinc-200 shadow-xs flex flex-col h-[620px] overflow-hidden">
-            {selectedProductObj ? (
+            {activeBomTarget ? (
               <>
                 <div className="px-6 py-4 bg-zinc-900 text-white flex items-center justify-between shrink-0">
                   <div>
                     <div className="text-xs text-emerald-400 font-bold uppercase tracking-wider">
-                      Thiết lập Công thức Định lượng (BOM)
+                      {bomTargetType === 'PRODUCT'
+                        ? 'Thiết lập Công thức Định lượng (BOM)'
+                        : 'Thiết lập Định lượng Topping (BOM)'}
                     </div>
                     <h3 className="text-lg font-extrabold mt-0.5">
-                      {selectedProductObj.name} (#{selectedProductObj.id})
+                      {activeBomTarget.name} (#{activeBomTarget.id})
                     </h3>
                   </div>
 
@@ -873,7 +1011,9 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
 
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-[11px] text-zinc-500">
-                      * Tự động suy luận định lượng cho Size S (x0.8), Size M (x1.0) và Size L (x1.3).
+                      {bomTargetType === 'PRODUCT'
+                        ? '* Tự động suy luận định lượng cho Size S (x0.8), Size M (x1.0) và Size L (x1.3).'
+                        : '* Định lượng áp dụng cho mỗi 1 phần topping khách chọn thêm trong đơn hàng.'}
                     </span>
                     <button
                       type="button"

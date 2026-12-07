@@ -48,10 +48,12 @@ export class ProductController {
 
   @Public()
   @Get('categories')
-  async getCategories() {
+  async getCategories(@Query('includeInactive') includeInactive?: string) {
     try {
       return await firstValueFrom(
-        this.productClient.send({ cmd: 'get_categories' }, {}).pipe(timeout(8000)),
+        this.productClient
+          .send({ cmd: 'get_categories' }, { includeInactive: includeInactive === 'true' })
+          .pipe(timeout(8000)),
       );
     } catch (error: any) {
       this.logger.warn(`Fallback getCategories due to: ${error?.message || error}`);
@@ -63,21 +65,63 @@ export class ProductController {
   @Post('categories')
   async createCategory(@Body() body: any) {
     return firstValueFrom(
-      this.productClient.send({ cmd: 'create_category' }, body),
+      this.productClient.send({ cmd: 'create_category' }, body).pipe(timeout(8000)),
+    );
+  }
+
+  @Roles('ADMIN', 'MANAGER')
+  @Patch('categories/:id')
+  async updateCategory(@Param('id') id: string, @Body() body: any) {
+    return firstValueFrom(
+      this.productClient.send({ cmd: 'update_category' }, { id, body }).pipe(timeout(8000)),
+    );
+  }
+
+  @Roles('ADMIN', 'MANAGER')
+  @Delete('categories/:id')
+  async deleteCategory(@Param('id') id: string) {
+    return firstValueFrom(
+      this.productClient.send({ cmd: 'delete_category' }, { id }).pipe(timeout(8000)),
     );
   }
 
   @Public()
   @Get('toppings')
-  async getToppings() {
+  async getToppings(@Query('includeInactive') includeInactive?: string) {
     try {
       return await firstValueFrom(
-        this.productClient.send({ cmd: 'get_toppings' }, {}).pipe(timeout(8000)),
+        this.productClient
+          .send({ cmd: 'get_toppings' }, { includeInactive: includeInactive === 'true' })
+          .pipe(timeout(8000)),
       );
     } catch (error: any) {
       this.logger.warn(`Fallback getToppings due to: ${error?.message || error}`);
       return FALLBACK_TOPPINGS;
     }
+  }
+
+  @Roles('ADMIN', 'MANAGER')
+  @Post('toppings')
+  async createTopping(@Body() body: any) {
+    return firstValueFrom(
+      this.productClient.send({ cmd: 'create_topping' }, body).pipe(timeout(8000)),
+    );
+  }
+
+  @Roles('ADMIN', 'MANAGER')
+  @Patch('toppings/:id')
+  async updateTopping(@Param('id') id: string, @Body() body: any) {
+    return firstValueFrom(
+      this.productClient.send({ cmd: 'update_topping' }, { id, body }).pipe(timeout(8000)),
+    );
+  }
+
+  @Roles('ADMIN', 'MANAGER')
+  @Delete('toppings/:id')
+  async deleteTopping(@Param('id') id: string) {
+    return firstValueFrom(
+      this.productClient.send({ cmd: 'delete_topping' }, { id }).pipe(timeout(8000)),
+    );
   }
 
   @Public()

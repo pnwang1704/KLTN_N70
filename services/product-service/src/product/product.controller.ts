@@ -25,8 +25,8 @@ export class ProductController {
   // ========================================================
 
   @Get('categories')
-  async getCategoriesHttp() {
-    return this.productService.getCategories();
+  async getCategoriesHttp(@Query('includeInactive') includeInactive?: string) {
+    return this.productService.getCategories(includeInactive === 'true');
   }
 
   @Post('categories')
@@ -34,9 +34,34 @@ export class ProductController {
     return this.productService.createCategory(body);
   }
 
+  @Patch('categories/:id')
+  async updateCategoryHttp(@Param('id') id: string, @Body() body: any) {
+    return this.productService.updateCategory(id, body);
+  }
+
+  @Delete('categories/:id')
+  async deleteCategoryHttp(@Param('id') id: string) {
+    return this.productService.deleteCategory(id);
+  }
+
   @Get('toppings')
-  async getToppingsHttp() {
-    return this.productService.getToppings();
+  async getToppingsHttp(@Query('includeInactive') includeInactive?: string) {
+    return this.productService.getToppings(includeInactive === 'true');
+  }
+
+  @Post('toppings')
+  async createToppingHttp(@Body() body: any) {
+    return this.productService.createTopping(body);
+  }
+
+  @Patch('toppings/:id')
+  async updateToppingHttp(@Param('id') id: string, @Body() body: any) {
+    return this.productService.updateTopping(id, body);
+  }
+
+  @Delete('toppings/:id')
+  async deleteToppingHttp(@Param('id') id: string) {
+    return this.productService.deleteTopping(id);
   }
 
   @Get('products')
@@ -118,8 +143,8 @@ export class ProductController {
   // ========================================================
 
   @MessagePattern({ cmd: 'get_categories' })
-  async getCategoriesRpc() {
-    return this.productService.getCategories();
+  async getCategoriesRpc(@Payload() data?: { includeInactive?: boolean }) {
+    return this.productService.getCategories(Boolean(data?.includeInactive));
   }
 
   @MessagePattern({ cmd: 'create_category' })
@@ -131,9 +156,54 @@ export class ProductController {
     }
   }
 
+  @MessagePattern({ cmd: 'update_category' })
+  async updateCategoryRpc(@Payload() data: { id: string; body: any }) {
+    try {
+      return await this.productService.updateCategory(data.id, data.body || {});
+    } catch (err: any) {
+      throw new RpcException(err?.response || { statusCode: 400, message: err?.message });
+    }
+  }
+
+  @MessagePattern({ cmd: 'delete_category' })
+  async deleteCategoryRpc(@Payload() data: { id: string }) {
+    try {
+      return await this.productService.deleteCategory(data.id);
+    } catch (err: any) {
+      throw new RpcException(err?.response || { statusCode: 400, message: err?.message });
+    }
+  }
+
   @MessagePattern({ cmd: 'get_toppings' })
-  async getToppingsRpc() {
-    return this.productService.getToppings();
+  async getToppingsRpc(@Payload() data?: { includeInactive?: boolean }) {
+    return this.productService.getToppings(Boolean(data?.includeInactive));
+  }
+
+  @MessagePattern({ cmd: 'create_topping' })
+  async createToppingRpc(@Payload() data: any) {
+    try {
+      return await this.productService.createTopping(data);
+    } catch (err: any) {
+      throw new RpcException(err?.response || { statusCode: 400, message: err?.message });
+    }
+  }
+
+  @MessagePattern({ cmd: 'update_topping' })
+  async updateToppingRpc(@Payload() data: { id: string; body: any }) {
+    try {
+      return await this.productService.updateTopping(data.id, data.body || {});
+    } catch (err: any) {
+      throw new RpcException(err?.response || { statusCode: 400, message: err?.message });
+    }
+  }
+
+  @MessagePattern({ cmd: 'delete_topping' })
+  async deleteToppingRpc(@Payload() data: { id: string }) {
+    try {
+      return await this.productService.deleteTopping(data.id);
+    } catch (err: any) {
+      throw new RpcException(err?.response || { statusCode: 400, message: err?.message });
+    }
   }
 
   @MessagePattern({ cmd: 'get_products' })

@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Search, Plus, Pencil, RefreshCw, Power, Tag, X } from 'lucide-react';
+import { Search, Plus, Pencil, RefreshCw, Power, Tag, X, Layers } from 'lucide-react';
 import api from '../lib/axios';
 import { mockCategories, mockProducts, mockToppings } from '../data/mockData';
 import type { Category, Product, Topping } from '../types';
 import { cn, formatCurrency } from '../lib/utils';
 import { ProductFormModal } from './ProductFormModal';
+import { CategoryToppingModal } from './CategoryToppingModal';
 
 interface ProductListProps {
   onSelectProduct: (product: Product) => void;
@@ -30,13 +31,14 @@ export const ProductList: React.FC<ProductListProps> = ({
   const [categories, setCategories] = useState<Category[]>(mockCategories);
   const [products, setProducts] = useState<Product[]>(mockProducts);
   const [toppings, setToppings] = useState<Topping[]>(mockToppings);
-  const [activeCategory, setActiveCategory] = useState(mockCategories[0].id);
+  const [activeCategory, setActiveCategory] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
   // Modal Thêm / Sửa món ăn
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [showCatTopModal, setShowCatTopModal] = useState(false);
 
   // Modal Cấu hình Giá & Trạng thái riêng theo Chi nhánh
   const [branchConfigProduct, setBranchConfigProduct] = useState<Product | null>(null);
@@ -60,7 +62,7 @@ export const ProductList: React.FC<ProductListProps> = ({
       if (Array.isArray(catRes.data) && catRes.data.length > 0) {
         setCategories(catRes.data);
         setActiveCategory((prev) =>
-          catRes.data.some((c: Category) => c.id === prev) ? prev : catRes.data[0].id,
+          prev === 'ALL' || catRes.data.some((c: Category) => c.id === prev) ? prev : 'ALL',
         );
       }
 
@@ -110,6 +112,7 @@ export const ProductList: React.FC<ProductListProps> = ({
 
   const filteredProducts = products.filter((p) => {
     if (search) return p.name.toLowerCase().includes(search.toLowerCase());
+    if (activeCategory === 'ALL') return true;
     return p.categoryId === activeCategory;
   });
 
@@ -248,19 +251,41 @@ export const ProductList: React.FC<ProductListProps> = ({
           </button>
 
           {canManageMenu && (
-            <button
-              type="button"
-              onClick={handleOpenAddModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer shrink-0"
-            >
-              <Plus size={17} />
-              <span>Thêm món</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setShowCatTopModal(true)}
+                title="Quản lý Danh mục & Topping"
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-700 text-xs sm:text-sm font-bold transition-all cursor-pointer shrink-0"
+              >
+                <Layers size={16} />
+                <span className="hidden xl:inline">Danh mục & Topping</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenAddModal}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer shrink-0"
+              >
+                <Plus size={17} />
+                <span>Thêm món</span>
+              </button>
+            </>
           )}
         </div>
 
         {!search && (
           <div className="flex gap-2 overflow-x-auto hide-scrollbar">
+            <button
+              onClick={() => setActiveCategory('ALL')}
+              className={cn(
+                'whitespace-nowrap px-4 py-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer',
+                activeCategory === 'ALL'
+                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                  : 'bg-white text-zinc-600 border border-zinc-200 hover:bg-zinc-50',
+              )}
+            >
+              Tất cả
+            </button>
             {categories.map((cat) => (
               <button
                 key={cat.id}
@@ -513,13 +538,26 @@ export const ProductList: React.FC<ProductListProps> = ({
           product={editingProduct}
           categories={categories}
           allToppings={toppings}
-          defaultCategoryId={activeCategory}
+          defaultCategoryId={activeCategory === 'ALL' ? categories[0]?.id : activeCategory}
           onClose={() => {
             setIsFormOpen(false);
             setEditingProduct(null);
           }}
           onSaved={handleProductSaved}
           onDeleted={handleProductDeleted}
+          onCategoryCreated={(cat) =>
+            setCategories((prev) => (prev.some((c) => c.id === cat.id) ? prev : [...prev, cat]))
+          }
+          onToppingCreated={(top) =>
+            setToppings((prev) => (prev.some((t) => t.id === top.id) ? prev : [...prev, top]))
+          }
+        />
+      )}
+      {/* Modal Quản lý Danh mục & Topping */}
+      {showCatTopModal && canManageMenu && (
+        <CategoryToppingModal
+          onClose={() => setShowCatTopModal(false)}
+          onChanged={fetchMenuFromApi}
         />
       )}
     </div>
