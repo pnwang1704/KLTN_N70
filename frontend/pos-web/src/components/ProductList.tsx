@@ -525,13 +525,19 @@ export const ProductList: React.FC<ProductListProps> = ({
           product={editingProduct}
           categories={categories}
           allToppings={toppings}
-          defaultCategoryId={activeCategory}
+          defaultCategoryId={activeCategory === 'ALL' ? categories[0]?.id : activeCategory}
           onClose={() => {
             setIsFormOpen(false);
             setEditingProduct(null);
           }}
           onSaved={handleProductSaved}
           onDeleted={handleProductDeleted}
+          onCategoryCreated={(cat) =>
+            setCategories((prev) => (prev.some((c) => c.id === cat.id) ? prev : [...prev, cat]))
+          }
+          onToppingCreated={(top) =>
+            setToppings((prev) => (prev.some((t) => t.id === top.id) ? prev : [...prev, top]))
+          }
         />
       )}
     </div>

@@ -21,6 +21,8 @@ interface ProductFormModalProps {
   onClose: () => void;
   onSaved: (savedProduct: Product) => void;
   onDeleted?: (deletedProductId: string) => void;
+  onCategoryCreated?: (category: Category) => void;
+  onToppingCreated?: (topping: Topping) => void;
 }
 
 const DEFAULT_SIZES: ProductSize[] = [
@@ -37,13 +39,20 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   onClose,
   onSaved,
   onDeleted,
+  onCategoryCreated,
+  onToppingCreated,
 }) => {
   const isEditing = Boolean(product);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [categoryList, setCategoryList] = useState<Category[]>(categories);
+  const [toppingList, setToppingList] = useState<Topping[]>(allToppings);
+
   const [name, setName] = useState(product?.name || '');
   const [categoryId, setCategoryId] = useState(
-    product?.categoryId || defaultCategoryId || categories[0]?.id || 'C1',
+    product?.categoryId ||
+      (defaultCategoryId && defaultCategoryId !== 'ALL' ? defaultCategoryId : categories[0]?.id) ||
+      'C1',
   );
   const [basePrice, setBasePrice] = useState<string>(
     product?.basePrice !== undefined ? String(product.basePrice) : '35000',
@@ -65,6 +74,84 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Tạo nhanh Danh mục mới ngay trong modal
+  const [showAddCategory, setShowAddCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [isCreatingCategory, setIsCreatingCategory] = useState(false);
+
+  // Tạo nhanh Topping mới ngay trong modal
+  const [showAddTopping, setShowAddTopping] = useState(false);
+  const [newToppingName, setNewToppingName] = useState('');
+  const [newToppingPrice, setNewToppingPrice] = useState('10000');
+  const [isCreatingTopping, setIsCreatingTopping] = useState(false);
+
+  const handleQuickCreateCategory = async () => {
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) {
+      setErrorMessage('Vui lòng nhập tên danh mục mới.');
+      return;
+    }
+    setIsCreatingCategory(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.post('/categories', { name: trimmed });
+      const created: Category = {
+        id: String(res.data.id),
+        name: res.data.name,
+      };
+      setCategoryList((prev) =>
+        prev.some((c) => c.id === created.id) ? prev : [...prev, created],
+      );
+      setCategoryId(created.id);
+      onCategoryCreated?.(created);
+      setNewCategoryName('');
+      setShowAddCategory(false);
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || 'Không thể tạo danh mục mới.';
+      setErrorMessage(Array.isArray(msg) ? msg.join(', ') : String(msg));
+    } finally {
+      setIsCreatingCategory(false);
+    }
+  };
+
+  const handleQuickCreateTopping = async () => {
+    const trimmed = newToppingName.trim();
+    if (!trimmed) {
+      setErrorMessage('Vui lòng nhập tên topping mới.');
+      return;
+    }
+    const price = Number(newToppingPrice);
+    if (!Number.isFinite(price) || price < 0) {
+      setErrorMessage('Giá topping phải là số không âm.');
+      return;
+    }
+    setIsCreatingTopping(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.post('/toppings', { name: trimmed, price });
+      const created: Topping = {
+        id: String(res.data.id),
+        name: res.data.name,
+        price: Number(res.data.price) || 0,
+      };
+      setToppingList((prev) =>
+        prev.some((t) => t.id === created.id) ? prev : [...prev, created],
+      );
+      setSelectedToppingIds((prev) =>
+        prev.includes(created.id) ? prev : [...prev, created.id],
+      );
+      onToppingCreated?.(created);
+      setNewToppingName('');
+      setNewToppingPrice('10000');
+      setShowAddTopping(false);
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || 'Không thể tạo topping mới.';
+      setErrorMessage(Array.isArray(msg) ? msg.join(', ') : String(msg));
+    } finally {
+      setIsCreatingTopping(false);
+    }
+  };
 
   // Xử lý khi người dùng chọn file ảnh từ máy tính -> gọi POST /products/upload lên Cloudinary
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -160,7 +247,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     setIsSubmitting(true);
     setErrorMessage(null);
 
-    const chosenToppings = allToppings.filter((t) =>
+    const chosenToppings = toppingList.filter((t) =>
       selectedToppingIds.includes(t.id),
     );
 
@@ -301,20 +388,55 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
             {/* Danh mục */}
             <div>
-              <label className="block text-xs font-bold uppercase text-zinc-600 mb-1.5">
-                Danh mục thực đơn *
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-bold uppercase text-zinc-600">
+                  Danh mục thực đơn *
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowAddCategory((v) => !v)}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                >
+                  <Plus size={13} />
+                  {showAddCategory ? 'Đóng' : 'Thêm nhanh'}
+                </button>
+              </div>
               <select
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-zinc-50 border border-zinc-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
               >
-                {categories.map((cat) => (
+                {categoryList.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {cat.name} ({cat.id})
                   </option>
                 ))}
               </select>
+              {showAddCategory && (
+                <div className="mt-2 flex items-center gap-1.5 p-2 rounded-xl bg-blue-50/70 border border-blue-200">
+                  <input
+                    type="text"
+                    value={newCategoryName}
+                    onChange={(e) => setNewCategoryName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleQuickCreateCategory();
+                      }
+                    }}
+                    placeholder="VD: Đá xay, Bánh ngọt..."
+                    className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-zinc-300 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={isCreatingCategory}
+                    onClick={handleQuickCreateCategory}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold shrink-0 cursor-pointer"
+                  >
+                    {isCreatingCategory ? '...' : 'Lưu'}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -495,36 +617,89 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           </div>
 
           {/* Chọn Topping đi kèm */}
-          {allToppings.length > 0 && (
-            <div>
-              <label className="block text-xs font-bold uppercase text-zinc-600 mb-2">
-                Topping đi kèm ({selectedToppingIds.length}/{allToppings.length})
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="block text-xs font-bold uppercase text-zinc-600">
+                Topping đi kèm ({selectedToppingIds.length}/{toppingList.length})
               </label>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {allToppings.map((top) => {
-                  const checked = selectedToppingIds.includes(top.id);
-                  return (
-                    <button
-                      key={top.id}
-                      type="button"
-                      onClick={() => handleToggleTopping(top.id)}
-                      className={cn(
-                        'p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between text-xs',
-                        checked
-                          ? 'bg-blue-50 border-blue-400 text-blue-900 font-semibold'
-                          : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-50',
-                      )}
-                    >
-                      <span className="truncate pr-1">{top.name}</span>
-                      <span className="text-[11px] text-zinc-500 shrink-0">
-                        +{formatCurrency(top.price)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddTopping((v) => !v)}
+                className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+              >
+                <Plus size={14} />
+                {showAddTopping ? 'Đóng' : 'Thêm topping mới'}
+              </button>
             </div>
-          )}
+
+            {showAddTopping && (
+              <div className="mb-2.5 flex flex-wrap sm:flex-nowrap items-center gap-2 p-2.5 rounded-xl bg-blue-50/70 border border-blue-200">
+                <input
+                  type="text"
+                  value={newToppingName}
+                  onChange={(e) => setNewToppingName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleQuickCreateTopping();
+                    }
+                  }}
+                  placeholder="Tên topping (VD: Kem muối...)"
+                  className="flex-1 min-w-[160px] px-3 py-1.5 bg-white border border-zinc-300 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                />
+                <div className="flex items-center gap-1">
+                  <input
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={newToppingPrice}
+                    onChange={(e) => setNewToppingPrice(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleQuickCreateTopping();
+                      }
+                    }}
+                    placeholder="Giá"
+                    className="w-24 px-2.5 py-1.5 bg-white border border-zinc-300 rounded-lg text-xs font-semibold text-right focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                  <span className="text-xs text-zinc-500">đ</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={isCreatingTopping}
+                  onClick={handleQuickCreateTopping}
+                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold shrink-0 cursor-pointer"
+                >
+                  {isCreatingTopping ? 'Đang lưu...' : 'Lưu'}
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {toppingList.map((top) => {
+                const checked = selectedToppingIds.includes(top.id);
+                return (
+                  <button
+                    key={top.id}
+                    type="button"
+                    onClick={() => handleToggleTopping(top.id)}
+                    className={cn(
+                      'p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between text-xs',
+                      checked
+                        ? 'bg-blue-50 border-blue-400 text-blue-900 font-semibold'
+                        : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-50',
+                    )}
+                  >
+                    <span className="truncate pr-1">{top.name}</span>
+                    <span className="text-[11px] text-zinc-500 shrink-0">
+                      +{formatCurrency(top.price)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           {/* Footer Buttons */}
           <div className="pt-4 border-t border-zinc-200 flex items-center justify-between gap-3">

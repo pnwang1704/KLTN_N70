@@ -80,6 +80,14 @@ export class ProductController {
     }
   }
 
+  @Roles('ADMIN', 'MANAGER')
+  @Post('toppings')
+  async createTopping(@Body() body: any) {
+    return firstValueFrom(
+      this.productClient.send({ cmd: 'create_topping' }, body).pipe(timeout(8000)),
+    );
+  }
+
   @Public()
   @Get('products')
   async getProducts(

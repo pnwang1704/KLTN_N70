@@ -243,6 +243,39 @@ export class ProductService implements OnModuleInit {
     });
   }
 
+  async createTopping(dto: { id?: string; name: string; price?: number | string }): Promise<Topping> {
+    if (!dto?.name?.trim()) {
+      throw new BadRequestException('Tên topping không được để trống');
+    }
+
+    const parsedPrice = Number(dto.price ?? 0);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      throw new BadRequestException('Giá topping phải là số không âm');
+    }
+
+    let id = dto.id?.trim();
+    if (!id) {
+      const all = await this.toppingRepo.find();
+      let maxNum = 0;
+      for (const t of all) {
+        const m = /^T(\d+)$/i.exec(t.id);
+        if (m) {
+          const num = parseInt(m[1], 10);
+          if (num > maxNum) maxNum = num;
+        }
+      }
+      id = `T${maxNum + 1}`;
+    }
+
+    const topping = this.toppingRepo.create({
+      id,
+      name: dto.name.trim(),
+      price: Math.round(parsedPrice),
+      isActive: true,
+    });
+    return this.toppingRepo.save(topping);
+  }
+
   private sortProductsNaturally(products: Product[]): Product[] {
     return [...products].sort((a, b) => {
       const ma = /^P(\d+)$/i.exec(a.id);

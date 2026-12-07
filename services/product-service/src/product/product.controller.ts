@@ -39,6 +39,11 @@ export class ProductController {
     return this.productService.getToppings();
   }
 
+  @Post('toppings')
+  async createToppingHttp(@Body() body: any) {
+    return this.productService.createTopping(body);
+  }
+
   @Get('products')
   async getProductsHttp(
     @Query('includeInactive') includeInactive?: string,
@@ -134,6 +139,15 @@ export class ProductController {
   @MessagePattern({ cmd: 'get_toppings' })
   async getToppingsRpc() {
     return this.productService.getToppings();
+  }
+
+  @MessagePattern({ cmd: 'create_topping' })
+  async createToppingRpc(@Payload() data: any) {
+    try {
+      return await this.productService.createTopping(data);
+    } catch (err: any) {
+      throw new RpcException(err?.response || { statusCode: 400, message: err?.message });
+    }
   }
 
   @MessagePattern({ cmd: 'get_products' })
