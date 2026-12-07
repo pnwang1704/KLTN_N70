@@ -200,9 +200,9 @@ export class ProductService implements OnModuleInit {
     };
   }
 
-  async getCategories(): Promise<Category[]> {
+  async getCategories(includeInactive = false): Promise<Category[]> {
     return this.categoryRepo.find({
-      where: { isActive: true },
+      where: includeInactive ? {} : { isActive: true },
       order: { displayOrder: 'ASC', id: 'ASC' },
     });
   }
@@ -236,9 +236,53 @@ export class ProductService implements OnModuleInit {
     return this.categoryRepo.save(category);
   }
 
-  async getToppings(): Promise<Topping[]> {
+  async updateCategory(
+    id: string,
+    dto: { name?: string; description?: string; displayOrder?: number; isActive?: boolean },
+  ): Promise<Category> {
+    const category = await this.categoryRepo.findOne({ where: { id } });
+    if (!category) {
+      throw new NotFoundException(`Không tìm thấy danh mục ${id}`);
+    }
+    if (dto.name !== undefined) {
+      const trimmed = String(dto.name).trim();
+      if (!trimmed) {
+        throw new BadRequestException('Tên danh mục không được để trống');
+      }
+      category.name = trimmed;
+    }
+    if (dto.description !== undefined) {
+      category.description = String(dto.description ?? '');
+    }
+    if (dto.displayOrder !== undefined && Number.isFinite(Number(dto.displayOrder))) {
+      category.displayOrder = Number(dto.displayOrder);
+    }
+    if (dto.isActive !== undefined) {
+      category.isActive = Boolean(dto.isActive);
+    }
+    return this.categoryRepo.save(category);
+  }
+
+  async deleteCategory(id: string): Promise<{ deleted: boolean; id: string }> {
+    const category = await this.categoryRepo.findOne({ where: { id } });
+    if (!category) {
+      throw new NotFoundException(`Không tìm thấy danh mục ${id}`);
+    }
+    const productCount = await this.productRepo.count({
+      where: { categoryId: id, isActive: true },
+    });
+    if (productCount > 0) {
+      throw new BadRequestException(
+        `Không thể xóa danh mục "${category.name}" vì vẫn còn ${productCount} món đang hoạt động. Vui lòng chuyển hoặc xóa các món trước.`,
+      );
+    }
+    await this.categoryRepo.remove(category);
+    return { deleted: true, id };
+  }
+
+  async getToppings(includeInactive = false): Promise<Topping[]> {
     return this.toppingRepo.find({
-      where: { isActive: true },
+      where: includeInactive ? {} : { isActive: true },
       order: { id: 'ASC' },
     });
   }
@@ -276,6 +320,75 @@ export class ProductService implements OnModuleInit {
     return this.toppingRepo.save(topping);
   }
 
+  private async syncToppingMetadataInProducts(
+    toppingId: string,
+    action: { type: 'update'; name: string; price: number } | { type: 'remove' },
+  ): Promise<void> {
+    const products = await this.productRepo.find();
+    for (const p of products) {
+      if (!Array.isArray(p.availableToppings) || p.availableToppings.length === 0) continue;
+      const hasMatch = p.availableToppings.some((t) => String(t.id) === String(toppingId));
+      if (!hasMatch) continue;
+
+      if (action.type === 'remove') {
+        p.availableToppings = p.availableToppings.filter(
+          (t) => String(t.id) !== String(toppingId),
+        );
+      } else {
+        p.availableToppings = p.availableToppings.map((t) =>
+          String(t.id) === String(toppingId)
+            ? { ...t, name: action.name, price: action.price }
+            : t,
+        );
+      }
+      await this.productRepo.save(p);
+    }
+  }
+
+  async updateTopping(
+    id: string,
+    dto: { name?: string; price?: number | string; isActive?: boolean },
+  ): Promise<Topping> {
+    const topping = await this.toppingRepo.findOne({ where: { id } });
+    if (!topping) {
+      throw new NotFoundException(`Không tìm thấy topping ${id}`);
+    }
+    if (dto.name !== undefined) {
+      const trimmed = String(dto.name).trim();
+      if (!trimmed) {
+        throw new BadRequestException('Tên topping không được để trống');
+      }
+      topping.name = trimmed;
+    }
+    if (dto.price !== undefined) {
+      const parsedPrice = Number(dto.price);
+      if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+        throw new BadRequestException('Giá topping phải là số không âm');
+      }
+      topping.price = Math.round(parsedPrice);
+    }
+    if (dto.isActive !== undefined) {
+      topping.isActive = Boolean(dto.isActive);
+    }
+    const saved = await this.toppingRepo.save(topping);
+    await this.syncToppingMetadataInProducts(saved.id, {
+      type: 'update',
+      name: saved.name,
+      price: Number(saved.price) || 0,
+    });
+    return saved;
+  }
+
+  async deleteTopping(id: string): Promise<{ deleted: boolean; id: string }> {
+    const topping = await this.toppingRepo.findOne({ where: { id } });
+    if (!topping) {
+      throw new NotFoundException(`Không tìm thấy topping ${id}`);
+    }
+    await this.syncToppingMetadataInProducts(id, { type: 'remove' });
+    await this.toppingRepo.remove(topping);
+    return { deleted: true, id };
+  }
+
   private sortProductsNaturally(products: Product[]): Product[] {
     return [...products].sort((a, b) => {
       const ma = /^P(\d+)$/i.exec(a.id);
@@ -290,9 +403,15 @@ export class ProductService implements OnModuleInit {
   }
 
   async getProducts(includeInactive = false, branchId?: string): Promise<any[]> {
-    const products = await this.productRepo.find(
-      includeInactive ? {} : { where: { isActive: true } },
-    );
+    const [products, inactiveToppings] = await Promise.all([
+      this.productRepo.find(includeInactive ? {} : { where: { isActive: true } }),
+      this.toppingRepo.find({ where: { isActive: false }, select: { id: true } }),
+    ]);
+    const inactiveToppingIds = new Set(inactiveToppings.map((t) => String(t.id)));
+    const filterActiveToppings = (list?: ProductToppingItem[]) =>
+      Array.isArray(list)
+        ? list.filter((t) => !inactiveToppingIds.has(String(t.id)))
+        : [];
     const sorted = this.sortProductsNaturally(products);
 
     const normalizedBranchId = String(branchId ?? '').trim();
@@ -305,6 +424,7 @@ export class ProductService implements OnModuleInit {
     if (!hasSpecificBranch) {
       return sorted.map((p) => ({
         ...p,
+        availableToppings: filterActiveToppings(p.availableToppings),
         isAvailable: true,
         customPrice: null,
         originalBasePrice: Number(p.basePrice) || 0,
@@ -328,6 +448,7 @@ export class ProductService implements OnModuleInit {
           : null;
       return {
         ...p,
+        availableToppings: filterActiveToppings(p.availableToppings),
         originalBasePrice,
         customPrice,
         basePrice: customPrice !== null ? customPrice : originalBasePrice,

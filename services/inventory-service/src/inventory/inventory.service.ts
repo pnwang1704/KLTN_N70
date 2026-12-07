@@ -278,8 +278,52 @@ export class InventoryService implements OnModuleInit {
         ]);
       }
 
+      // Định mức nguyên liệu mặc định cho Topping (TOPPING:T1..T8, size = 'DEFAULT')
+      const ensureRecipeForTopping = async (
+        toppingId: string,
+        baseItems: Array<{ ingredientId: string; qty: number }>,
+      ) => {
+        const productKey = `TOPPING:${toppingId}`;
+        const key = `${productKey}_DEFAULT`;
+        if (existingSet.has(key)) return;
+
+        const recipe = new Recipe();
+        recipe.productId = productKey;
+        recipe.size = 'DEFAULT';
+        recipe.items = baseItems.map((bi) => {
+          const ri = new RecipeItem();
+          ri.ingredientId = bi.ingredientId;
+          ri.quantityNeeded = bi.qty;
+          return ri;
+        });
+        await this.recipeRepository.save(recipe);
+        existingSet.add(key);
+        seededRecipeCount++;
+      };
+
+      await ensureRecipeForTopping('T1', [{ ingredientId: ingBoba.id, qty: 40 }]);
+      await ensureRecipeForTopping('T2', [{ ingredientId: ingBoba.id, qty: 40 }]);
+      await ensureRecipeForTopping('T3', [
+        { ingredientId: ingCreamer.id, qty: 30 },
+        { ingredientId: ingSugar.id, qty: 10 },
+      ]);
+      await ensureRecipeForTopping('T4', [
+        { ingredientId: ingCreamer.id, qty: 35 },
+        { ingredientId: ingFreshMilk.id, qty: 30 },
+      ]);
+      await ensureRecipeForTopping('T5', [
+        { ingredientId: ingFreshMilk.id, qty: 30 },
+        { ingredientId: ingSugar.id, qty: 15 },
+      ]);
+      await ensureRecipeForTopping('T6', [
+        { ingredientId: ingBoba.id, qty: 35 },
+        { ingredientId: ingSugar.id, qty: 10 },
+      ]);
+      await ensureRecipeForTopping('T7', [{ ingredientId: ingPeach.id, qty: 2 }]);
+      await ensureRecipeForTopping('T8', [{ ingredientId: ingSugar.id, qty: 30 }]);
+
       if (seededRecipeCount > 0) {
-        this.logger.log(`Seeded ${seededRecipeCount} recipes for products P1..P26!`);
+        this.logger.log(`Seeded ${seededRecipeCount} recipes for products & toppings!`);
       }
     } catch (err: any) {
       this.logger.error('Failed to seed initial inventory data', err?.stack || err);
@@ -774,39 +818,96 @@ export class InventoryService implements OnModuleInit {
 
         if (!recipe || !recipe.items || recipe.items.length === 0) {
           this.logger.warn(`No recipe found for product ${item.productId} size ${item.size}`);
-          continue;
+        } else {
+          for (const recipeItem of recipe.items) {
+            const totalQuantityNeeded =
+              Number(recipeItem.quantityNeeded) * Number(item.quantity || 1);
+
+            const stock = await queryRunner.manager.findOne(Stock, {
+              where: { branchId, ingredientId: recipeItem.ingredientId },
+              lock: { mode: 'pessimistic_write' },
+            });
+
+            if (!stock || (Number(stock.currentQuantity) < totalQuantityNeeded && !allowPartial)) {
+              this.logger.error(
+                `Insufficient stock for ingredient ${recipeItem.ingredientId} in branch ${branchId}. Available: ${stock ? stock.currentQuantity : 0}, needed: ${totalQuantityNeeded}`,
+              );
+              throw new RpcException('Insufficient stock');
+            }
+
+            stock.currentQuantity = Math.max(
+              0,
+              Number(stock.currentQuantity) - totalQuantityNeeded,
+            );
+            await queryRunner.manager.save(stock);
+
+            pendingLogs.push({
+              itemId: recipeItem.ingredientId,
+              changeQuantity: -totalQuantityNeeded,
+              balanceAfter: Number(stock.currentQuantity),
+              note:
+                payload?.note ||
+                `Xuất kho cho Đơn #${orderCode || (orderId ? orderId.split('-')[0] : '')} (${item.quantity}x ${item.productName || item.productId})`,
+            });
+          }
         }
 
-        for (const recipeItem of recipe.items) {
-          const totalQuantityNeeded =
-            Number(recipeItem.quantityNeeded) * Number(item.quantity || 1);
+        // Trừ kho thêm cho các Topping đi kèm món (TOPPING:<toppingId>)
+        const itemToppings = Array.isArray(item.toppings) ? item.toppings : [];
+        for (const top of itemToppings) {
+          const toppingId = top?.toppingId || top?.id;
+          if (!toppingId) continue;
 
-          const stock = await queryRunner.manager.findOne(Stock, {
-            where: { branchId, ingredientId: recipeItem.ingredientId },
-            lock: { mode: 'pessimistic_write' },
+          const toppingKey = `TOPPING:${toppingId}`;
+          let toppingRecipe = await queryRunner.manager.findOne(Recipe, {
+            where: { productId: toppingKey, size: 'DEFAULT' },
+            relations: { items: true },
           });
-
-          if (!stock || (Number(stock.currentQuantity) < totalQuantityNeeded && !allowPartial)) {
-            this.logger.error(
-              `Insufficient stock for ingredient ${recipeItem.ingredientId} in branch ${branchId}. Available: ${stock ? stock.currentQuantity : 0}, needed: ${totalQuantityNeeded}`,
-            );
-            throw new RpcException('Insufficient stock');
+          if (!toppingRecipe) {
+            toppingRecipe = await queryRunner.manager.findOne(Recipe, {
+              where: { productId: toppingKey },
+              relations: { items: true },
+            });
           }
 
-          stock.currentQuantity = Math.max(
-            0,
-            Number(stock.currentQuantity) - totalQuantityNeeded,
-          );
-          await queryRunner.manager.save(stock);
+          if (!toppingRecipe || !toppingRecipe.items || toppingRecipe.items.length === 0) {
+            continue;
+          }
 
-          pendingLogs.push({
-            itemId: recipeItem.ingredientId,
-            changeQuantity: -totalQuantityNeeded,
-            balanceAfter: Number(stock.currentQuantity),
-            note:
-              payload?.note ||
-              `Xuất kho cho Đơn #${orderCode || (orderId ? orderId.split('-')[0] : '')} (${item.quantity}x ${item.productName || item.productId})`,
-          });
+          const toppingTotalPortions =
+            Number(top.quantity || 1) * Number(item.quantity || 1);
+
+          for (const recipeItem of toppingRecipe.items) {
+            const totalQuantityNeeded =
+              Number(recipeItem.quantityNeeded) * toppingTotalPortions;
+
+            const stock = await queryRunner.manager.findOne(Stock, {
+              where: { branchId, ingredientId: recipeItem.ingredientId },
+              lock: { mode: 'pessimistic_write' },
+            });
+
+            if (!stock || (Number(stock.currentQuantity) < totalQuantityNeeded && !allowPartial)) {
+              this.logger.error(
+                `Insufficient stock for topping ${toppingId} ingredient ${recipeItem.ingredientId} in branch ${branchId}. Available: ${stock ? stock.currentQuantity : 0}, needed: ${totalQuantityNeeded}`,
+              );
+              throw new RpcException('Insufficient stock');
+            }
+
+            stock.currentQuantity = Math.max(
+              0,
+              Number(stock.currentQuantity) - totalQuantityNeeded,
+            );
+            await queryRunner.manager.save(stock);
+
+            pendingLogs.push({
+              itemId: recipeItem.ingredientId,
+              changeQuantity: -totalQuantityNeeded,
+              balanceAfter: Number(stock.currentQuantity),
+              note:
+                payload?.note ||
+                `Xuất kho Topping cho Đơn #${orderCode || (orderId ? orderId.split('-')[0] : '')} (${toppingTotalPortions}x ${top.toppingName || toppingId} • ${item.productName || item.productId})`,
+            });
+          }
         }
       }
 
