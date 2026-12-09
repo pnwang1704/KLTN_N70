@@ -657,3 +657,29 @@ flowchart LR
 
 
 
+
+
+---
+
+## Cập nhật Kiến trúc & Dữ liệu Hiện tại
+
+### 1. Thực thể & Bảng dữ liệu bổ sung
+- **`product_db.branch_product_availabilities` (`BranchProductAvailability`):** Lưu `isAvailable` và `customPrice` (sử dụng `nullableNumericTransformer` để bảo toàn `null`) theo khóa duy nhất `(branchId, productId)`.
+- **`order_db.vouchers` (`Voucher`):** Lưu cấu hình mã khuyến mãi (`code`, `discountType`, `discountValue`, `maxDiscountAmount` dùng `nullableNumericTransformer`, `minOrderAmount`, `maxUses`, `usedCount`, `expiresAt`, `branchId`, `isActive`). Thực thể `Order` bổ sung cột `voucherCode` để ghi vết và hoàn lượt dùng khi hủy/void đơn.
+- **`inventory_db.recipe` (Mở rộng cho Topping BOM):** Tái sử dụng bảng `recipe` và `recipe_item` với quy ước `productId = "TOPPING:<toppingId>"` và `size = "DEFAULT"`. Khi nhận `order.deduct_stock` có `items[].toppings`, `inventory-service` trừ kho đồng thời cho món chính và topping trong cùng TypeORM Transaction, ghi log `ORDER_DEDUCT` để cơ chế hoàn kho (`ORDER_RESTORE`) và AI Dự báo nhập kho tự động bao phủ cả topping.
+
+### 2. Quy chuẩn Luồng Vận hành POS & KDS
+- **Tách luồng Pre-pay / Post-pay:** Đơn `TAKE_AWAY` chỉ thanh toán trước (ẩn nút `Gửi bếp`). Đơn `AT_TABLE` gửi bếp nhiều đợt, hỗ trợ nút `+ Gọi thêm món` trực tiếp từ Sơ đồ bàn (`TableMap.tsx`) và ẩn nút `Thanh toán` khi đang gọi thêm để tránh tách hóa đơn / sót tiền đợt cũ.
+- **Sửa đơn & Bảo vệ tiến độ bếp:** Modal Sửa đơn (`OrderManagement.tsx`) khóa chỉ đọc `Hình thức phục vụ`, gỡ bỏ thêm món không đủ Size/Topping, tập trung vào chuyển bàn, chỉnh số lượng, xóa món và sửa ghi chú; hiển thị cảnh báo nếu có món đã `IN_PROGRESS`/`COMPLETED`.
+- **Khôi phục trạng thái KDS:** `kds-web/src/hooks/useSocket.ts` tự động gọi `GET /orders/active?branchId=` khi mở trang, chuyển chi nhánh hoặc kết nối lại Socket.IO.
+- **Trải nghiệm thực đơn:** Cả `pos-web` và `customer-web` đều có tab danh mục **`Tất cả`** làm mặc định ở tầng UI (không tạo danh mục giả trong DB).
+
+### 3. Dữ liệu vận hành chuẩn hóa trên Neon Cloud PostgreSQL
+- **Chi nhánh:** 3 chi nhánh (*Chi nhánh 1 - Quận 1*, *Chi nhánh 2 - Bình Thạnh*, *Chi nhánh 3 - Gò Vấp*).
+- **Thực đơn:** 7 danh mục (`C1`–`C7`), 67 món ăn/đồ uống đang hoạt động, 11 topping (`T1`–`T11`).
+- **Kho & BOM:** 28 nguyên liệu sát thực tế quán café – bánh ngọt, đồng bộ tồn kho cho cả 3 chi nhánh (`28/28` mỗi chi nhánh), 201 công thức BOM cho 67 món chính (3 size S/M/L) và 11 công thức BOM cho 11 topping.
+
+### 4. Kết quả đo hiệu năng thực tế (Docker Compose + Neon Cloud)
+- HTTP `POST /orders` qua API Gateway (50 mẫu): trung bình **209,7 ms** (Min `135,5 ms`, P95 `476,2 ms`).
+- Socket.IO `POS → Order Service → KDS` (50 mẫu): trung bình **206,1 ms** (Min `134,1 ms`, P95 `472,5 ms`).
+- RabbitMQ `order.deduct_stock` (`Order → Inventory → Neon DB`): trung bình **~405 ms** (`399–412 ms`).
