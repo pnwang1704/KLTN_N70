@@ -692,3 +692,35 @@ Bên cạnh các REST API tập trung, một số nghiệp vụ vận hành tứ
   - Tự động bắt tham số `tableId` hoặc `table` từ Query String (`/?tableId=5`, `/?tableId=B05`) hoặc Pathname (`/table/5`), chuẩn hóa giá trị (`B05` / `05` -> `"5"`) và lưu vào `sessionStorage`.
   - Đảm bảo khách hàng reload trang (`F5`), chuyển đổi danh mục thực đơn hoặc mở giỏ hàng vẫn giữ nguyên số bàn (`Bàn số: B05`), nhưng tự động xóa sạch phiên khi đóng tab trình duyệt để không lưu nhầm mã bàn sang ngày hôm sau.
   - Khi gửi API `POST /orders`, `customer-web` tự động đọc `tableId` từ `sessionStorage` gắn vào payload body kèm `source: 'QR'`.
+
+
+---
+
+## Cập nhật API mới nhất (Đồng bộ mã nguồn hiện tại)
+
+### 1. Product Service — Quản lý Danh mục, Topping & Cấu hình Chi nhánh
+- `GET /categories?includeInactive=true` (`@Public`) — Lấy danh mục thực đơn (`C1`–`C7`).
+- `POST /categories` (`ADMIN`, `MANAGER`) — Tạo danh mục mới (tự sinh mã `C{n}`).
+- `PATCH /categories/:id` (`ADMIN`, `MANAGER`) — Sửa tên, mô tả, thứ tự hiển thị, trạng thái kích hoạt.
+- `DELETE /categories/:id` (`ADMIN`, `MANAGER`) — Xóa danh mục (chặn xóa nếu còn sản phẩm đang hoạt động).
+- `GET /toppings?includeInactive=true` (`@Public`) — Lấy danh sách topping (`T1`–`T11`).
+- `POST /toppings` (`ADMIN`, `MANAGER`) — Tạo topping mới (tự sinh mã `T{n}`).
+- `PATCH /toppings/:id` (`ADMIN`, `MANAGER`) — Sửa tên, giá, hoặc bật/tắt `isActive` (tự động đồng bộ tên/giá mới sang `availableToppings` của các sản phẩm đang gắn).
+- `DELETE /toppings/:id` (`ADMIN`, `MANAGER`) — Xóa topping và tự động gỡ khỏi `availableToppings` của các sản phẩm.
+- `GET /products?branchId=<id>` (`@Public`) — Lấy thực đơn áp dụng `isAvailable` và `customPrice` riêng của chi nhánh (lọc ẩn các topping có `isActive = false`).
+- `GET /products/branch-availability/:branchId` (`@Public`) — Lấy danh sách cấu hình ghi đè theo chi nhánh.
+- `PATCH /products/:id/availability` (`ADMIN`, `MANAGER`) — Cập nhật `isAvailable` và `customPrice` (hỗ trợ `null` qua `nullableNumericTransformer` để quay về giá gốc toàn chuỗi).
+
+### 2. Order Service — Voucher & Đồng bộ KDS
+- `GET /vouchers?branchId=<id>` (`@Public`) — Lấy danh sách mã khuyến mãi.
+- `POST /vouchers` (`ADMIN`, `MANAGER`) — Tạo mới mã khuyến mãi (`PERCENT` hoặc `AMOUNT`, `maxDiscountAmount`, `minOrderAmount`, `maxUses`, `expiresAt`, `branchId`).
+- `PATCH /vouchers/:id` / `DELETE /vouchers/:id` (`ADMIN`, `MANAGER`) — Sửa, bật/tắt hoặc xóa mã khuyến mãi.
+- `POST /vouchers/validate` (`@Public`) — Kiểm tra 6 điều kiện hợp lệ của voucher và trả về `discountAmount`, `discountPercent`.
+- `GET /orders/active?branchId=<id>` (`@Public`) — Lấy các đơn đang hoạt động tại chi nhánh (KDS tự gọi khi khởi tạo, đổi chi nhánh hoặc kết nối lại để nạp lại phiếu bếp).
+
+### 3. Inventory Service — Định lượng BOM cho Topping
+- `PUT /inventory/recipes/TOPPING%3A<toppingId>` (`ADMIN`, `MANAGER`) — Thiết lập công thức định lượng cho từng topping với `{ size: "DEFAULT", items: [{ ingredientId, quantity }] }`.
+- Sự kiện RabbitMQ `order.deduct_stock` mang kèm mảng `items[].toppings` (`toppingId`, `toppingName`, `quantity`) để `inventory-service` tự động trừ kho nguyên liệu của cả món chính lẫn topping trong cùng một transaction.
+
+### 4. Reporting Service — AI Dự báo Nhập kho 7 ngày
+- `POST /reports/ai-inventory-forecast` (`ADMIN`, `MANAGER`) — Gọi Google Gemini AI (`@google/genai`, cache 6 giờ trong `ai_report_cache`, có cơ chế fallback) dự báo nhu cầu tiêu hao nguyên liệu 7 ngày tới và đề xuất số lượng cần nhập cho từng chi nhánh.
