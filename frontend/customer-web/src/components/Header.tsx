@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShoppingBag, Store, Receipt, QrCode } from 'lucide-react';
+import { ShoppingBag, Store, Receipt, QrCode, Award } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { formatTableBadge } from '../hooks/useTableSession';
 
@@ -9,6 +9,7 @@ interface HeaderProps {
   tableId: string;
   onOpenCart: () => void;
   onOpenActiveOrders?: () => void;
+  onOpenMemberCard?: () => void;
   activeItemsCount?: number;
   onChangeTable?: () => void;
 }
@@ -19,6 +20,7 @@ export const Header: React.FC<HeaderProps> = ({
   tableId,
   onOpenCart,
   onOpenActiveOrders,
+  onOpenMemberCard,
   activeItemsCount = 0,
   onChangeTable,
 }) => {
@@ -61,6 +63,19 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          {/* Thẻ thành viên button */}
+          {onOpenMemberCard && (
+            <button
+              type="button"
+              onClick={onOpenMemberCard}
+              className="p-2.5 text-zinc-700 bg-zinc-100/90 rounded-full hover:bg-amber-50 hover:text-amber-600 transition-all cursor-pointer active:scale-95"
+              aria-label="Thẻ thành viên"
+              title="Xem điểm & đổi Voucher thành viên"
+            >
+              <Award size={21} />
+            </button>
+          )}
+
           {/* Món đã gọi button */}
           {tableBadge && (
             <button
