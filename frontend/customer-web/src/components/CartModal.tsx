@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, ChevronRight, FileText, QrCode, Store } from 'lucide-react';
+import { X, ChevronRight, FileText, QrCode, Store, Award } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { formatCurrency } from '../lib/utils';
 import { getStoredTableSession, formatTableBadge } from '../hooks/useTableSession';
@@ -23,6 +23,9 @@ export const CartModal: React.FC<CartModalProps> = ({
   const { cart, updateQuantity, removeFromCart, totalAmount, clearCart } = useCart();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string>('');
+  const [memberPhone, setMemberPhone] = useState<string>(
+    () => localStorage.getItem('customer_loyalty_phone') || '',
+  );
 
   // Ưu tiên lấy tableId trực tiếp từ sessionStorage để đảm bảo chính xác khi gọi POST /orders
   const storedSession = getStoredTableSession();
@@ -45,6 +48,10 @@ export const CartModal: React.FC<CartModalProps> = ({
     setIsSubmitting(true);
     try {
       const safeTotal = Math.round(Number(totalAmount) || 0);
+      const cleanPhone = memberPhone.replace(/[^\d]/g, '').trim();
+      if (cleanPhone.length >= 9) {
+        localStorage.setItem('customer_loyalty_phone', cleanPhone);
+      }
       const payload = {
         branchId: targetBranchId,
         tableId: targetTableId,
@@ -52,6 +59,7 @@ export const CartModal: React.FC<CartModalProps> = ({
         source: 'QR',
         totalAmount: safeTotal,
         finalAmount: safeTotal,
+        customerPhone: cleanPhone.length >= 9 ? cleanPhone : undefined,
         items: cart.map(item => ({
           productId: item.productId,
           productName: item.productName,
@@ -181,6 +189,21 @@ export const CartModal: React.FC<CartModalProps> = ({
                   </div>
                 </div>
               ))}
+
+              {/* SĐT tích điểm thành viên (tự điền nếu khách đã tra cứu thẻ) */}
+              <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-3.5">
+                <label className="flex items-center gap-1.5 text-xs font-bold text-amber-800 mb-1.5">
+                  <Award size={14} className="text-amber-600" />
+                  SĐT tích điểm thành viên (không bắt buộc)
+                </label>
+                <input
+                  type="tel"
+                  value={memberPhone}
+                  onChange={(e) => setMemberPhone(e.target.value)}
+                  placeholder="Nhập SĐT để tự động tích điểm khi thanh toán..."
+                  className="w-full px-3 py-2 text-sm bg-white border border-amber-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-400"
+                />
+              </div>
             </div>
           )}
         </div>
