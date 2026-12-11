@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   UtensilsCrossed, 
   MapPin, 
@@ -7,29 +7,89 @@ import {
   Coffee, 
   ArrowRight, 
   X,
-  Store
+  Store,
+  Loader2
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import api from '../lib/axios';
 
 interface TableSelectScreenProps {
+  branchId?: string;
   initialTableId?: string;
   branchName?: string;
   onConfirmTable: (tableId: string) => void;
 }
 
-const QUICK_TABLES = ['1', '2', '3', '5', '6', '8', '10', '12'];
+interface BranchTableItem {
+  tableId: string;
+  name: string;
+  area?: string;
+}
 
 export const TableSelectScreen: React.FC<TableSelectScreenProps> = ({
+  branchId = '1',
   initialTableId = '',
-  branchName = 'Chi nhánh: Quận Gò Vấp (12 Nguyễn Văn Bảo)',
+  branchName,
   onConfirmTable,
 }) => {
   const [tableInput, setTableInput] = useState<string>(initialTableId);
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const [branchTables, setBranchTables] = useState<BranchTableItem[]>([]);
+  const [resolvedBranchName, setResolvedBranchName] = useState<string>(branchName || '');
+  const [isLoadingTables, setIsLoadingTables] = useState<boolean>(true);
+
+  useEffect(() => {
+    let mounted = true;
+    const targetBranch = String(branchId || '1').trim();
+    setIsLoadingTables(true);
+
+    Promise.allSettled([
+      api.get(`/branches/${targetBranch}/tables`),
+      !branchName ? api.get(`/branches/${targetBranch}`) : Promise.resolve(null),
+    ]).then(([tablesRes, branchRes]) => {
+      if (!mounted) return;
+      if (tablesRes.status === 'fulfilled' && Array.isArray(tablesRes.value.data) && tablesRes.value.data.length > 0) {
+        const list: BranchTableItem[] = tablesRes.value.data
+          .filter((t: any) => t.isActive !== false)
+          .map((t: any) => ({
+            tableId: String(t.tableNumber || t.id).trim(),
+            name: t.name || `Bàn ${t.tableNumber}`,
+            area: t.area,
+          }))
+          .sort((a: BranchTableItem, b: BranchTableItem) => {
+            const numA = parseInt(a.tableId, 10);
+            const numB = parseInt(b.tableId, 10);
+            if (!Number.isNaN(numA) && !Number.isNaN(numB)) return numA - numB;
+            return a.tableId.localeCompare(b.tableId);
+          });
+        setBranchTables(list);
+      } else {
+        // Fallback an toàn nếu branch-service tạm thời chưa phản hồi
+        setBranchTables(
+          Array.from({ length: 10 }, (_, i) => ({
+            tableId: String(i + 1),
+            name: `Bàn ${i + 1}`,
+          })),
+        );
+      }
+
+      if (branchRes.status === 'fulfilled' && branchRes.value?.data?.name) {
+        const b = branchRes.value.data;
+        setResolvedBranchName(b.address ? `${b.name} (${b.address})` : b.name);
+      } else if (branchName) {
+        setResolvedBranchName(branchName);
+      }
+      setIsLoadingTables(false);
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, [branchId, branchName]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    let trimmed = tableInput.trim();
+    let trimmed = tableInput.trim().replace(/^bàn\s*/i, '').trim();
     if (!trimmed) {
       setErrorMessage('Vui lòng nhập hoặc chọn số bàn của bạn!');
       return;
@@ -38,6 +98,22 @@ export const TableSelectScreen: React.FC<TableSelectScreenProps> = ({
     if (/^\d+$/.test(trimmed)) {
       trimmed = String(parseInt(trimmed, 10));
     }
+
+    // Kiểm tra bắt buộc phải khớp danh sách bàn thực tế của chi nhánh
+    if (branchTables.length > 0) {
+      const matched = branchTables.find(
+        (t) => t.tableId.toLowerCase() === trimmed.toLowerCase(),
+      );
+      if (!matched) {
+        const availableRange = branchTables.map((t) => t.tableId).join(', ');
+        setErrorMessage(
+          `Bàn số ${trimmed} không tồn tại tại chi nhánh này (chỉ có bàn: ${availableRange}).`,
+        );
+        return;
+      }
+      trimmed = matched.tableId;
+    }
+
     setErrorMessage('');
     onConfirmTable(trimmed);
   };
@@ -97,7 +173,9 @@ export const TableSelectScreen: React.FC<TableSelectScreenProps> = ({
             <div className="mb-5 flex justify-center">
               <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-orange-50 border border-orange-200/80 text-orange-900 text-xs font-semibold shadow-xs">
                 <MapPin size={13} className="text-orange-600 shrink-0" />
-                <span className="truncate max-w-[280px]">{branchName}</span>
+                <span className="truncate max-w-[280px]">
+                  {resolvedBranchName || `Chi nhánh ${branchId}`}
+                </span>
               </div>
             </div>
 
@@ -131,7 +209,11 @@ export const TableSelectScreen: React.FC<TableSelectScreenProps> = ({
                       setTableInput(e.target.value);
                       if (errorMessage) setErrorMessage('');
                     }}
-                    placeholder="VD: 5, 12,..."
+                    placeholder={
+                      branchTables.length > 0
+                        ? `VD: ${branchTables[0].tableId} – ${branchTables[branchTables.length - 1].tableId}`
+                        : 'VD: 1, 2, 5...'
+                    }
                     className={cn(
                       "w-full text-center text-2xl sm:text-3xl font-extrabold tracking-wider text-zinc-900 bg-zinc-50 border-2 rounded-2xl py-4 px-12 focus:outline-none focus:bg-white transition-all shadow-inner",
                       errorMessage 
@@ -159,31 +241,38 @@ export const TableSelectScreen: React.FC<TableSelectScreenProps> = ({
                 )}
               </div>
 
-              {/* Quick Table Selection Chips */}
+              {/* Danh sách bàn thực tế của chi nhánh */}
               <div>
                 <p className="text-[11px] font-semibold text-zinc-500 mb-2 px-1">
-                  Hoặc chọn nhanh bàn phổ biến:
+                  Chọn bàn tại chi nhánh ({branchTables.length} bàn):
                 </p>
-                <div className="grid grid-cols-4 gap-2">
-                  {QUICK_TABLES.map((tbl) => {
-                    const isSelected = tableInput.trim() === tbl || tableInput.trim() === String(parseInt(tbl, 10));
-                    return (
-                      <button
-                        key={tbl}
-                        type="button"
-                        onClick={() => handleSelectQuickTable(tbl)}
-                        className={cn(
-                          "py-2.5 px-2 text-xs font-bold rounded-xl border transition-all cursor-pointer active:scale-95 text-center",
-                          isSelected
-                            ? "bg-orange-500 border-orange-500 text-white shadow-sm shadow-orange-500/30 scale-[1.02]"
-                            : "bg-zinc-50 border-zinc-200/80 text-zinc-700 hover:bg-orange-50 hover:border-orange-200 hover:text-orange-700"
-                        )}
-                      >
-                        Bàn {tbl}
-                      </button>
-                    );
-                  })}
-                </div>
+                {isLoadingTables ? (
+                  <div className="flex items-center justify-center gap-2 py-4 text-xs text-zinc-400">
+                    <Loader2 size={14} className="animate-spin" /> Đang tải sơ đồ bàn chi nhánh...
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-4 sm:grid-cols-5 gap-2 max-h-40 overflow-y-auto pr-0.5">
+                    {branchTables.map((tbl) => {
+                      const normInput = tableInput.trim().replace(/^0+(\d)/, '$1');
+                      const isSelected = normInput === tbl.tableId;
+                      return (
+                        <button
+                          key={tbl.tableId}
+                          type="button"
+                          onClick={() => handleSelectQuickTable(tbl.tableId)}
+                          className={cn(
+                            "py-2.5 px-2 text-xs font-bold rounded-xl border transition-all cursor-pointer active:scale-95 text-center",
+                            isSelected
+                              ? "bg-orange-500 border-orange-500 text-white shadow-sm shadow-orange-500/30 scale-[1.02]"
+                              : "bg-zinc-50 border-zinc-200/80 text-zinc-700 hover:bg-orange-50 hover:border-orange-200 hover:text-orange-700"
+                          )}
+                        >
+                          Bàn {tbl.tableId}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Submit Button */}
