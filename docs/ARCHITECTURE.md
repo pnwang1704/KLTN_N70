@@ -19,6 +19,7 @@ graph TB
     subgraph External ["Dịch Vụ Bên Ngoài (Third-party)"]
         PayOS["Cổng Thanh Toán PayOS (VietQR)"]
         Cloudinary["Cloudinary Cloud Storage<br/>(Folder: pos_n70/products)"]
+        Gemini["Google Gemini API (@google/genai)<br/>(gemini-3.5-flash-lite / 3.1-flash-lite / 3.8-flash)"]
     end
 
     %% API Gateway Layer
@@ -36,9 +37,9 @@ graph TB
         AS["Auth Service (Port 3001)<br/>(Bcrypt, JWT, RBAC)"]
         PS["Product Service (Port 3002)<br/>- Categories, Toppings, Products<br/>- Cloudinary Image Upload & Auto-Seed"]
         OS["Order Service (Port 3004)<br/>- Order Lifecycle & Table Consolidate<br/>- Quỹ tiền mặt (Cash Flow & Shift Summary)<br/>- Quản lý Ca động (Shift Management)<br/>- Nhân sự & Chấm công Sinh trắc học (Employee & Attendance)<br/>- Socket.IO Realtime Gateway"]
-        IS["Inventory Service<br/>- Recipe Management<br/>- Transactional Deduct Stock"]
-        BS["Branch Service<br/>(Bàn ăn, Chi nhánh)"]
-        RS["Reporting Service<br/>(Doanh thu, Báo cáo)"]
+        IS["Inventory Service<br/>- Recipe (BOM) & COGS<br/>- Multi-Branch Stock & Auto Deduct/Restore"]
+        BS["Branch Service (Port 3003)<br/>- Quản lý Chuỗi Chi nhánh & Wi-Fi in Bill<br/>- Quản lý Bàn ăn & Auto-Seed"]
+        RS["Reporting & AI Service (Port 3005)<br/>- Tổng hợp KPI, COGS, Excel<br/>- Trợ lý AI Google Gemini & Cache"]
     end
 
     %% Database Layer
@@ -46,9 +47,9 @@ graph TB
         DB1[("Auth DB<br/>(PostgreSQL 5432 / Neon)")]
         DB5[("Product DB<br/>(PostgreSQL 5434 / Neon)<br/>Categories, Toppings, Products")]
         DB2[("Order DB<br/>(PostgreSQL 5435 / Neon)<br/>Orders, Expenses, Shifts,<br/>Employees, Attendances")]
-        DB3[("Inventory DB<br/>(PostgreSQL 5436 / Neon)")]
-        DB4[("Branch DB<br/>(PostgreSQL 5437)")]
-        DB6[("Reporting DB<br/>(PostgreSQL 5438)")]
+        DB3[("Inventory DB<br/>(PostgreSQL 5436 / Neon)<br/>Ingredients, Stocks, Recipes, Transactions")]
+        DB4[("Branch DB<br/>(PostgreSQL 5437 / Neon)<br/>branches, branch_tables")]
+        DB6[("Reporting DB<br/>(PostgreSQL 5438 / Neon)<br/>report_snapshots, ai_report_cache")]
     end
 
     %% Client Interactions
@@ -65,17 +66,20 @@ graph TB
     %% External Integrations
     GW <-->|"Tạo VietQR & Nhận Webhook"| PayOS
     PS <-->|"Upload Stream / Auto-Seed Image"| Cloudinary
+    RS <-->|"AI Summary & Copilot Chat"| Gemini
 
     %% Gateway to Microservices (RPC via RabbitMQ)
     GW <-->|"RabbitMQ RPC (auth_queue)"| AS
     GW <-->|"RabbitMQ RPC (product_queue)"| PS
+    GW <-->|"RabbitMQ RPC (branch_queue)"| BS
     GW <-->|"RabbitMQ RPC (order_queue)"| OS
     GW <-->|"RabbitMQ RPC (inventory_queue)"| IS
+    GW <-->|"RabbitMQ RPC (reporting_queue)"| RS
 
-    %% Event Pub/Sub
-    OS -.->|"Event: order_completed"| RMQ
+    %% Event Pub/Sub & Cross-Service RPC
+    OS -.->|"Event: order.deduct_stock / restore_stock / adjust_stock"| RMQ
     RMQ -.->|"Consume Event"| IS
-    RMQ -.->|"Consume Event"| RS
+    RS <-->|"RPC: get_orders, get_recipes, get_branches"| RMQ
 
     %% Database Connections
     AS --> DB1
@@ -101,8 +105,8 @@ Nhằm giải quyết triệt để rủi ro mất dữ liệu khi container b�
 | `fnb_postgres_product`| `5434` | `postgres_product_data` | `/var/lib/postgresql/data` | `products`, `categories`, `product_sizes`, `toppings`, `branch_product_availabilities` |
 | `fnb_postgres_order` | `5435` | `postgres_order_data` | `/var/lib/postgresql/data` | `orders`, `order_items`, `order_item_toppings`, `payments`, `expenses`, `shifts`, `employees` (face vectors 128D), `attendances` |
 | `fnb_postgres_inventory`| `5436` | `postgres_inventory_data` | `/var/lib/postgresql/data` | `ingredients`, `branch_stocks`, `recipes`, `recipe_items`, `stock_transactions` |
-| `fnb_postgres_branch` | `5437` | `postgres_branch_data` | `/var/lib/postgresql/data` | `branches`, `tables` |
-| `fnb_postgres_reporting`| `5438` | `postgres_reporting_data` | `/var/lib/postgresql/data` | `daily_reports`, `revenue_summaries` |
+| `fnb_postgres_branch` | `5437` | `postgres_branch_data` | `/var/lib/postgresql/data` | `branches`, `branch_tables` |
+| `fnb_postgres_reporting`| `5438` | `postgres_reporting_data` | `/var/lib/postgresql/data` | `report_snapshots`, `ai_report_cache` |
 | `fnb_rabbitmq` | `5672`, `15672`| `rabbitmq_data` | `/var/lib/rabbitmq` | Message queues, exchanges, bindings |
 
 > [!NOTE]
@@ -653,6 +657,97 @@ flowchart LR
    - Tại `product-service`, `Buffer.from(fileBase64, 'base64')` khôi phục chính xác 100% dữ liệu nhị phân của ảnh và truyền qua `streamifier.createReadStream(buffer).pipe(cloudinary.uploader.upload_stream({ folder: 'pos_n70/products' }))`.
 2. **Cơ chế Auto-Seed & Tự động Migrate Ảnh sang Cloudinary:**
    - Khi khởi chạy `product-service` (`onModuleInit`) hoặc thực thi `node scripts/sync-and-seed-neon.js`, nếu phát hiện món ăn đang dùng đường dẫn ảnh nội bộ (`/products/...`) hoặc link ngoài và 3 biến môi trường `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` đã được cấu hình, hệ thống tự động đẩy ảnh lên folder `pos_n70/products` của Cloudinary và lưu `secure_url` vào bảng `products` trên `product_db` (giữ nguyên nếu đã là link `res.cloudinary.com`).
+
+---
+
+## 16. Kiến Trúc Chuỗi Đa Chi Nhánh (`branch-service` & Multi-Branch Isolation)
+
+Hệ thống hỗ trợ quản lý vận hành đồng thời nhiều chi nhánh thông qua microservice `branch-service` (HTTP Port `3003` + RabbitMQ `branch_queue`, kết nối Neon `branch_db`) và cơ chế cô lập dữ liệu theo `branchId` xuyên suốt toàn hệ sinh thái:
+
+```mermaid
+flowchart TD
+    subgraph ClientLayer ["Giao diện Đa Chi nhánh"]
+        POS_SW["POS Web: Branch Switcher (ALL / CN01 / CN02 / CN03)<br/>& Màn hình BranchManagement.tsx"]
+        KDS_SW["KDS Web: Bộ chọn Chi nhánh Bếp"]
+        CW_QR["Customer Web: Quét QR (?branchId=X&tableId=Y)"]
+    end
+
+    subgraph GatewayLayer ["API Gateway (:3000)"]
+        GW_BR["BranchController (/branches, /branches/:id/tables)"]
+        GW_ORD["OrderController (POST /orders)<br/>Validate branchId != ALL/empty + gắn createdBy từ JWT"]
+    end
+
+    subgraph ServicesLayer ["Microservices Cô lập Dữ liệu theo branchId"]
+        BR_SVC["branch-service (:3003)<br/>Auto-Seed 2 CN + 16 bàn<br/>Lưu cấu hình Wi-Fi in Bill"]
+        ORD_SVC["order-service (:3004)<br/>Socket.IO Room: branch_${branchId}<br/>Tự rời room cũ khi đổi chi nhánh"]
+        INV_SVC["inventory-service<br/>Tồn kho độc lập từng branchId"]
+    end
+
+    subgraph DBs ["Neon Cloud PostgreSQL"]
+        BR_DB[("branch_db<br/>branches, branch_tables")]
+        ORD_DB[("order_db<br/>orders.branchId, orders.createdBy")]
+        INV_DB[("inventory_db<br/>stocks(branchId, ingredientId)")]
+    end
+
+    POS_SW --> GW_BR
+    CW_QR --> GW_BR
+    POS_SW -->|"Chọn chi nhánh cụ thể mới cho tạo đơn"| GW_ORD
+    GW_BR -->|"RabbitMQ ({ cmd: 'get_branches' })"| BR_SVC
+    GW_ORD -->|"RabbitMQ ('create_order')"| ORD_SVC
+    BR_SVC --> BR_DB
+    ORD_SVC --> ORD_DB
+    INV_SVC --> INV_DB
+    ORD_SVC -.->|"Socket.IO Room Isolation"| POS_SW
+    ORD_SVC -.->|"Socket.IO Room Isolation"| KDS_SW
+    ORD_SVC -.->|"Socket.IO Room Isolation"| CW_QR
+```
+
+### Các Nguyên Tắc Cô Lập & Ràng Buộc Quan Trọng
+1. **Ràng buộc Tạo đơn Đa Chi nhánh (Admin Guard):** Khi tài khoản `ADMIN` chọn chế độ *"Tất cả chi nhánh"* (`branchId = "ALL"`) trên `pos-web`, màn hình bán hàng (`OrderPanel.tsx`) tự động vô hiệu hóa nút *Lưu tạm*, *Gửi bếp*, *Thanh toán*, *Chọn bàn* và hiển thị cảnh báo. Ở tầng Backend (`api-gateway` & `order-service`), `POST /orders` kiểm tra bắt buộc `branchId` hợp lệ (trả về `HTTP 400` nếu rỗng/`ALL`) và tự động lưu `createdBy` (`<username> (<ROLE>)` hoặc `CUSTOMER_QR`).
+2. **Cô lập Realtime Socket.IO (`EventsGateway`):** Mọi kết nối từ POS, KDS và Customer Web đều được chuẩn hóa vào room `branch_${branchId}` và tự động rời room cũ khi chuyển chi nhánh, ngăn chặn hoàn toàn rò rỉ thông báo bếp/thu ngân chéo chi nhánh.
+3. **Đồng bộ Thông tin Chi nhánh:** Địa chỉ, hotline, tên & mật khẩu Wi-Fi cấu hình trong `branch-service` được tự động in lên hóa đơn (`Receipt.tsx`), gắn vào URL mã QR (`TableQrModal.tsx`) và đồng bộ vào danh sách chọn chi nhánh của *Quản lý Nhân sự & Bảng công* (`TimesheetModal.tsx`).
+
+---
+
+## 17. Kiến Trúc `reporting-service` & Trợ Lý AI Google Gemini (`@google/genai`)
+
+Phân hệ báo cáo & phân tích thông minh hoạt động theo mô hình **Context-Grounded AI Analytics** (AI chỉ phân tích trên số liệu thật tổng hợp qua RabbitMQ RPC, không tự bịa số liệu), kết hợp cơ chế **Cache theo chữ ký dữ liệu** và **Dự phòng 2 tầng**:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Owner as Chủ quán / Admin (POS Web)
+    participant GW as API Gateway (:3000)
+    participant RS as reporting-service (:3005)
+    participant RPC as order / inventory / branch services
+    participant RDB as Neon reporting_db
+    participant GEM as Google Gemini API (@google/genai)
+
+    Owner->>GW: POST /reports/ai-summary { branchId, startDate, endDate }
+    GW->>RS: RabbitMQ RPC ('report_ai_summary')
+    RS->>RPC: Gọi song song get_orders, get_recipes, get_ingredients, { cmd: 'get_branches' }
+    RPC-->>RS: Dữ liệu thực tế (Doanh thu, BOM COGS, Top món, Giờ cao điểm, Chi nhánh)
+    RS->>RDB: Kiểm tra ai_report_cache theo cacheKey<br/>(branchId_start_end_b{N}_o{orders}_r{rev}_v{voids})
+    alt Có Cache hợp lệ (< 6 giờ) & không forceRefresh
+        RDB-->>RS: Trả JSON phân tích đã lưu (0ms tốn quota)
+    else Dữ liệu mới hoặc forceRefresh = true
+        RS->>GEM: generateContent (JSON Schema)<br/>Fallback chain: gemini-3.5-flash-lite -> 3.1-flash-lite -> 3.8-flash
+        alt Gemini trả lời thành công
+            GEM-->>RS: JSON { overview, highlights[], warnings[], actionableTips[] }
+            RS->>RDB: Lưu/cập nhật vào ai_report_cache
+        else Lỗi mạng / Hết quota / Chưa cấu hình Key
+            RS->>RS: Chạy bộ phân tích cục bộ (Rule-based Fallback) - Không lưu cache lỗi
+        end
+    end
+    RS-->>GW: Kết quả phân tích có cấu trúc
+    GW-->>Owner: Hiển thị thẻ Điểm sáng, Cảnh báo, 3 Gợi ý & AI Copilot Drawer
+```
+
+### Các Điểm Nhấn Kỹ Thuật
+1. **Tổng hợp Đa Service Chuẩn Database-per-Service:** `reporting-service` không truy cập chéo DB của service khác mà tổng hợp dữ liệu theo thời gian thực qua RabbitMQ RPC (chuẩn hóa múi giờ Việt Nam `UTC+7`) và lưu lịch sử snapshot vào `report_snapshots`.
+2. **Cache Thông minh theo Chữ ký Dữ liệu (`ai_report_cache`):** Khóa cache gắn kèm số lượng chi nhánh, tổng số đơn, doanh thu và số đơn hủy; vừa tiết kiệm tối đa quota Google Gemini khi xem lặp lại, vừa tự động làm mới ngay lập tức khi có đơn hàng hoặc chi nhánh mới.
+3. **Độ sẵn sàng cao (High Availability):** Tự động xoay vòng 3 model (`gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-3.8-flash`) khi gặp lỗi quá tải tạm thời (503/429), kèm bộ phân tích cục bộ dự phòng và cấu hình timeout riêng `60s` trên `AiReportAssistant.tsx`.
+
 
 
 

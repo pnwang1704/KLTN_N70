@@ -52,7 +52,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenQrApproval,
 }) => {
   const activeBranch = branches.find((b) => String(b.id) === String(activeBranchId));
-  const canSwitchBranch = user?.role === 'ADMIN' || user?.role === 'MANAGER' || !user?.branchId;
+  const canSwitchBranch = user?.role === 'ADMIN' || !user?.branchId;
   const [showNotifications, setShowNotifications] = React.useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = React.useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = React.useState(false);
@@ -525,25 +525,27 @@ export const Header: React.FC<HeaderProps> = ({
                     <span className="flex-1">Báo cáo & Thống kê</span>
                   </button>
 
-                  {/* Quản lý Chi nhánh */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('BRANCHES');
-                      setIsDrawerOpen(false);
-                    }}
-                    className={cn(
-                      "w-full px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-left text-sm transition-all cursor-pointer",
-                      activeTab === 'BRANCHES'
-                        ? "bg-blue-50 text-blue-700 font-bold border border-blue-200"
-                        : "text-zinc-700 hover:bg-blue-50 hover:text-blue-700 font-medium"
-                    )}
-                  >
-                    <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0 border border-indigo-200">
-                      <Building2 size={16} />
-                    </div>
-                    <span className="flex-1">Quản lý Chi nhánh</span>
-                  </button>
+                  {/* Quản lý Chi nhánh (chỉ ADMIN chuỗi) */}
+                  {user?.role === 'ADMIN' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('BRANCHES');
+                        setIsDrawerOpen(false);
+                      }}
+                      className={cn(
+                        "w-full px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-left text-sm transition-all cursor-pointer",
+                        activeTab === 'BRANCHES'
+                          ? "bg-blue-50 text-blue-700 font-bold border border-blue-200"
+                          : "text-zinc-700 hover:bg-blue-50 hover:text-blue-700 font-medium"
+                      )}
+                    >
+                      <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0 border border-indigo-200">
+                        <Building2 size={16} />
+                      </div>
+                      <span className="flex-1">Quản lý Chi nhánh</span>
+                    </button>
+                  )}
 
                   {/* Quản lý kho */}
                   <button

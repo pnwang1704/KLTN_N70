@@ -5,6 +5,8 @@ import { PayOS } from '@payos/node';
 @Injectable()
 export class PaymentService {
   private payOS: PayOS;
+  private paymentLinkCache = new Map<number, { data: any; createdAt: number }>();
+  private readonly CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
   constructor(
     @Inject('ORDER_SERVICE') private orderClient: ClientProxy,
@@ -19,42 +21,88 @@ export class PaymentService {
     });
   }
 
+  private getCachedPaymentLink(orderCode: number, totalAmount?: number) {
+    const cached = this.paymentLinkCache.get(orderCode);
+    if (!cached) return null;
+    if (Date.now() - cached.createdAt > this.CACHE_TTL_MS) {
+      this.paymentLinkCache.delete(orderCode);
+      return null;
+    }
+    if (totalAmount !== undefined && Number(cached.data.amount) !== Number(totalAmount)) {
+      return null;
+    }
+    return cached.data;
+  }
+
+  private setCachedPaymentLink(orderCode: number, data: any) {
+    if (this.paymentLinkCache.size > 200) {
+      const now = Date.now();
+      for (const [key, entry] of this.paymentLinkCache.entries()) {
+        if (now - entry.createdAt > this.CACHE_TTL_MS) {
+          this.paymentLinkCache.delete(key);
+        }
+      }
+    }
+    this.paymentLinkCache.set(orderCode, { data, createdAt: Date.now() });
+  }
+
   async createPaymentLink(body: { orderId: string; orderCode: number; totalAmount: number; returnUrl?: string; cancelUrl?: string }) {
+    const numericOrderCode = Number(body.orderCode);
+    const numericAmount = Number(body.totalAmount);
+
+    // Return cached PayOS link with real virtual account if already created
+    const cached = this.getCachedPaymentLink(numericOrderCode, numericAmount);
+    if (cached) {
+      return cached;
+    }
+
     try {
-      const { orderId, orderCode, totalAmount, returnUrl, cancelUrl } = body;
-      
+      const { returnUrl, cancelUrl } = body;
+
       const requestData = {
-        orderCode: Number(orderCode),
-        amount: Number(totalAmount),
-        description: `Thanh toan DON ${orderCode}`.substring(0, 25), // PayOS desc limit is 25 chars
+        orderCode: numericOrderCode,
+        amount: numericAmount,
+        description: `Thanh toan DON ${numericOrderCode}`.substring(0, 25), // PayOS desc limit is 25 chars
         cancelUrl: cancelUrl || 'http://localhost:5174/cancel',
         returnUrl: returnUrl || 'http://localhost:5174/success',
       };
 
       const paymentLinkRes = await this.payOS.paymentRequests.create(requestData);
       const bin = paymentLinkRes.bin || '970422';
-      const accountNumber = paymentLinkRes.accountNumber || 'VQRQAMOXB8388';
+      const accountNumber = paymentLinkRes.accountNumber;
       const accountName = paymentLinkRes.accountName || 'PHAN NHAT QUANG';
       const desc = paymentLinkRes.description || requestData.description;
-      const qrUrl = `https://img.vietqr.io/image/${bin}-${accountNumber}-compact2.png?amount=${paymentLinkRes.amount}&addInfo=${encodeURIComponent(desc)}&accountName=${encodeURIComponent(accountName)}`;
-      return {
+      const qrUrl = accountNumber
+        ? `https://img.vietqr.io/image/${bin}-${accountNumber}-compact2.png?amount=${paymentLinkRes.amount}&addInfo=${encodeURIComponent(desc)}&accountName=${encodeURIComponent(accountName)}`
+        : '';
+
+      const result = {
         ...paymentLinkRes,
         bin,
         accountNumber,
         accountName,
+        description: desc,
         qrUrl,
       };
+      this.setCachedPaymentLink(numericOrderCode, result);
+      return result;
     } catch (error: any) {
       console.error('Error creating PayOS payment link:', error);
       if (error?.code === '231' || error?.error?.code === '231') {
+        const cachedExisting = this.getCachedPaymentLink(numericOrderCode);
+        if (cachedExisting) {
+          return cachedExisting;
+        }
         try {
-          const existing: any = await this.payOS.paymentRequests.get(Number(body.orderCode));
+          const existing: any = await this.payOS.paymentRequests.get(numericOrderCode);
           const bin = existing.bin || '970422';
-          const accountNumber = existing.accountNumber || 'VQRQAMOXB8388';
+          const accountNumber = existing.accountNumber || '';
           const accountName = existing.accountName || 'PHAN NHAT QUANG';
-          const desc = `Thanh toan DON ${body.orderCode}`.substring(0, 25);
-          const amount = existing.amount || Number(body.totalAmount);
-          const qrUrl = `https://img.vietqr.io/image/${bin}-${accountNumber}-compact2.png?amount=${amount}&addInfo=${encodeURIComponent(desc)}&accountName=${encodeURIComponent(accountName)}`;
+          const desc = existing.description || `Thanh toan DON ${numericOrderCode}`.substring(0, 25);
+          const amount = existing.amount || numericAmount;
+          const qrUrl = accountNumber
+            ? `https://img.vietqr.io/image/${bin}-${accountNumber}-compact2.png?amount=${amount}&addInfo=${encodeURIComponent(desc)}&accountName=${encodeURIComponent(accountName)}`
+            : '';
           return {
             ...existing,
             bin,
