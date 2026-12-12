@@ -51,7 +51,7 @@ export const VoucherManagementModal: React.FC<VoucherManagementModalProps> = ({
   const fetchVouchers = useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await api.get('/vouchers');
+      const res = await api.get('/vouchers?includePersonal=true');
       setVouchers(Array.isArray(res.data) ? res.data : []);
     } catch (err: any) {
       setErrorMsg(err?.response?.data?.message || 'Không thể tải danh sách voucher');

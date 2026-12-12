@@ -103,6 +103,18 @@ export const Receipt: React.FC<ReceiptProps> = ({ order, user, branch }) => {
           <span>Phục vụ:</span>
           <span className="font-bold">{order.orderType === 'AT_TABLE' ? `Bàn ${order.tableId}` : 'Mang về'}</span>
         </div>
+        {order.customerPhone && (
+          <div className="flex justify-between">
+            <span>Thành viên:</span>
+            <span className="font-bold">{order.customerPhone}</span>
+          </div>
+        )}
+        {Number(order.pointsEarned) > 0 && (
+          <div className="flex justify-between">
+            <span>Điểm tích lũy:</span>
+            <span className="font-bold">+{order.pointsEarned} điểm</span>
+          </div>
+        )}
       </div>
 
       <div className="border-b-2 border-dashed border-black mb-2"></div>

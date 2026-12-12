@@ -20,9 +20,19 @@ export class VoucherController {
 
   @Roles('ADMIN', 'MANAGER', 'CASHIER')
   @Get()
-  getVouchers(@Query('branchId') branchId?: string) {
+  getVouchers(
+    @Query('branchId') branchId?: string,
+    @Query('customerId') customerId?: string,
+    @Query('includePersonal') includePersonal?: string,
+  ) {
     return firstValueFrom(
-      this.orderClient.send('get_vouchers', { branchId }).pipe(timeout(8000)),
+      this.orderClient
+        .send('get_vouchers', {
+          branchId,
+          customerId,
+          includePersonal: includePersonal === 'true',
+        })
+        .pipe(timeout(8000)),
     );
   }
 
@@ -60,7 +70,9 @@ export class VoucherController {
 
   @Roles('ADMIN', 'MANAGER', 'CASHIER')
   @Post('validate')
-  validateVoucher(@Body() body: { code: string; subtotal: number; branchId?: string }) {
+  validateVoucher(
+    @Body() body: { code: string; subtotal: number; branchId?: string; customerId?: string },
+  ) {
     return firstValueFrom(
       this.orderClient.send('validate_voucher', body).pipe(timeout(8000)),
     );

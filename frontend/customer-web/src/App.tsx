@@ -9,6 +9,7 @@ import { CartModal } from './components/CartModal';
 import { ActiveOrderModal } from './components/ActiveOrderModal';
 import { SuccessScreen } from './components/SuccessScreen';
 import { TableSelectScreen } from './components/TableSelectScreen';
+import { MemberCardModal } from './components/MemberCardModal';
 import { useCart } from './context/CartContext';
 import { useTableSession, formatTableBadge } from './hooks/useTableSession';
 import { mockCategories, mockProducts } from './data/mockData';
@@ -38,6 +39,7 @@ function MainApp() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isActiveOrderOpen, setIsActiveOrderOpen] = useState(false);
+  const [isMemberCardOpen, setIsMemberCardOpen] = useState(false);
   const [activeOrders, setActiveOrders] = useState<any[]>([]);
   const [isLoadingActiveOrders, setIsLoadingActiveOrders] = useState(false);
   const [successOrder, setSuccessOrder] = useState<any>(null);
@@ -228,8 +230,9 @@ function MainApp() {
   if (showManualTableSelect) {
     return (
       <TableSelectScreen
+        branchId={branchId || '1'}
         initialTableId={tableId}
-        branchName="Chi nhánh 1: Quận Gò Vấp (12 Nguyễn Văn Bảo)"
+        branchName={branchName}
         onConfirmTable={handleConfirmManualTable}
       />
     );
@@ -245,6 +248,7 @@ function MainApp() {
           tableId={tableId}
           onOpenCart={() => setIsCartOpen(true)}
           onOpenActiveOrders={() => setIsActiveOrderOpen(true)}
+          onOpenMemberCard={() => setIsMemberCardOpen(true)}
           activeItemsCount={totalActiveItems}
           onChangeTable={() => setShowManualTableSelect(true)}
         />
@@ -318,6 +322,10 @@ function MainApp() {
             product={selectedProduct}
             onClose={() => setSelectedProduct(null)}
           />
+        )}
+
+        {isMemberCardOpen && (
+          <MemberCardModal onClose={() => setIsMemberCardOpen(false)} />
         )}
 
         {isCartOpen && (

@@ -236,7 +236,7 @@ export class OrderController {
     });
   }
 
-  @Roles('CASHIER', 'ADMIN')
+  @Roles('CASHIER', 'MANAGER', 'ADMIN')
   @Post('pay-table')
   processTablePayment(
     @Body() body: {
@@ -246,6 +246,8 @@ export class OrderController {
       paymentMethod: any;
       amountPaid: number;
       cashierId?: string;
+      customerId?: string;
+      customerPhone?: string;
     },
     @Req() req: any,
   ) {

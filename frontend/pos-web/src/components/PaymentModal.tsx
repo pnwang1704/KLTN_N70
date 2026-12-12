@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, CheckCircle2 } from 'lucide-react';
+import { X, CheckCircle2, UserCheck } from 'lucide-react';
 import { formatCurrency, cn } from '../lib/utils';
 import api from '../lib/axios';
 import { useCart } from '../context/CartContext';
@@ -39,6 +39,50 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
   const [errorMsg, setErrorMsg] = useState<{ title?: string; error: string } | null>(null);
   const { clearCart } = useCart();
 
+  // Tra cứu nhanh khách hàng thành viên ngay lúc thanh toán (hữu ích khi thanh toán bàn từ Sơ đồ bàn)
+  const existingCustomerId: string | undefined =
+    orderData?.customerId || orderData?.orders?.find((o: any) => o.customerId)?.customerId || undefined;
+  const existingCustomerPhone: string | undefined =
+    orderData?.customerPhone || orderData?.orders?.find((o: any) => o.customerPhone)?.customerPhone || undefined;
+
+  const [modalPhoneInput, setModalPhoneInput] = useState<string>('');
+  const [modalCustomer, setModalCustomer] = useState<{
+    id: string;
+    phone: string;
+    fullName: string;
+    tierName: string;
+    totalPoints: number;
+  } | null>(null);
+  const [modalCustMsg, setModalCustMsg] = useState<string | null>(null);
+  const [isLookingUpModalCust, setIsLookingUpModalCust] = useState<boolean>(false);
+
+  const resolvedCustomerId = modalCustomer?.id || existingCustomerId;
+  const resolvedCustomerPhone = modalCustomer?.phone || existingCustomerPhone;
+
+  const handleModalLookupCustomer = async () => {
+    const digits = modalPhoneInput.replace(/[^\d]/g, '').trim();
+    if (!digits || digits.length < 9) {
+      setModalCustMsg('Nhập SĐT hợp lệ (9–11 số)');
+      return;
+    }
+    setIsLookingUpModalCust(true);
+    setModalCustMsg(null);
+    try {
+      const res = await api.get(`/customers/lookup?phone=${encodeURIComponent(digits)}`);
+      if (res.data && res.data.id) {
+        setModalCustomer(res.data);
+      } else {
+        setModalCustomer(null);
+        setModalCustMsg('Chưa có SĐT này trong hệ thống thành viên.');
+      }
+    } catch {
+      setModalCustomer(null);
+      setModalCustMsg('Không thể tra cứu SĐT lúc này.');
+    } finally {
+      setIsLookingUpModalCust(false);
+    }
+  };
+
   useEffect(() => {
     if (orderId) {
       setActiveOrderId(orderId);
@@ -77,6 +121,17 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
   const orderDataRef = React.useRef(orderData);
   const normalizedTotalRef = React.useRef(normalizedTotal);
   const orderCodeRef = React.useRef(orderCode);
+  const resolvedCustomerRef = React.useRef<{ id?: string; phone?: string }>({
+    id: resolvedCustomerId,
+    phone: resolvedCustomerPhone,
+  });
+
+  useEffect(() => {
+    resolvedCustomerRef.current = {
+      id: resolvedCustomerId,
+      phone: resolvedCustomerPhone,
+    };
+  }, [resolvedCustomerId, resolvedCustomerPhone]);
 
   useEffect(() => {
     isSuccessRef.current = isSuccess;
@@ -136,17 +191,21 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
 
         // If paying for a table with multiple orders, complete remaining table orders
         if (curOrderData?.orderIds && curOrderData.orderIds.length > 0) {
+          let tablePointsEarned = 0;
           try {
             const userStr = localStorage.getItem('pos_user');
             const user = userStr ? JSON.parse(userStr) : null;
-            await api.post('/orders/pay-table', {
+            const payTableRes = await api.post('/orders/pay-table', {
               branchId,
               tableId: curOrderData.tableId,
               orderIds: curOrderData.orderIds,
               paymentMethod: 'BANK_TRANSFER',
               amountPaid: curTotal,
               cashierId: user?.id || user?.sub,
+              customerId: resolvedCustomerRef.current.id || undefined,
+              customerPhone: resolvedCustomerRef.current.phone || undefined,
             });
+            tablePointsEarned = payTableRes.data?.pointsEarned || 0;
           } catch (err) {
             console.warn('pay-table call during socket order:paid:', err);
           }
@@ -160,12 +219,26 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
             items: curOrderData.items,
             discountPercent: curOrderData.discountPercent || 0,
             voucherCode: curOrderData.voucherCode || undefined,
+            customerPhone: resolvedCustomerRef.current.phone || undefined,
+            pointsEarned: tablePointsEarned,
             totalAmount: curOrderData.totalAmount || curTotal,
             finalAmount: curTotal,
             createdAt: new Date().toISOString(),
             payment: { paymentMethod: 'BANK_TRANSFER', amount: curTotal }
           });
         } else if (curOrderData?.items && curOrderData.items.length > 0) {
+          let qrPointsEarned = Number(data?.pointsEarned || 0);
+          let qrCustomerPhone = resolvedCustomerRef.current.phone || undefined;
+          if (!qrPointsEarned && qrCustomerPhone) {
+            try {
+              const latestRes = await api.get(`/orders?branchId=${branchId}`);
+              const updated = (latestRes.data || []).find((o: any) => o.id === targetId);
+              if (updated) {
+                qrPointsEarned = Number(updated.pointsEarned || 0);
+                qrCustomerPhone = updated.customerPhone || qrCustomerPhone;
+              }
+            } catch {}
+          }
           setCompletedOrder({
             id: targetId,
             orderCode: orderCodeRef.current || curOrderData.orderCode || undefined,
@@ -175,6 +248,8 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
             items: curOrderData.items,
             discountPercent: curOrderData.discountPercent || 0,
             voucherCode: curOrderData.voucherCode || undefined,
+            customerPhone: qrCustomerPhone,
+            pointsEarned: qrPointsEarned,
             totalAmount: curOrderData.totalAmount || curTotal,
             finalAmount: curTotal,
             createdAt: new Date().toISOString(),
@@ -429,13 +504,15 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
         const user = userStr ? JSON.parse(userStr) : null;
         const branchId = user?.branchId || orderData.branchId || '1';
 
-        await api.post('/orders/pay-table', {
+        const payTableRes = await api.post('/orders/pay-table', {
           branchId,
           tableId: orderData.tableId,
           orderIds: orderData.orderIds,
           paymentMethod,
           amountPaid,
           cashierId: user?.id || user?.sub,
+          customerId: resolvedCustomerId || undefined,
+          customerPhone: resolvedCustomerPhone || undefined,
         });
 
         setTempQrCreatedId(null);
@@ -448,6 +525,8 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
           items: orderData.items,
           discountPercent: orderData.discountPercent || 0,
           voucherCode: orderData.voucherCode || undefined,
+          customerPhone: resolvedCustomerPhone || undefined,
+          pointsEarned: payTableRes.data?.pointsEarned || 0,
           totalAmount: orderData.totalAmount || normalizedTotal,
           finalAmount: normalizedTotal,
           createdAt: new Date().toISOString(),
@@ -478,13 +557,16 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
           const userStr = localStorage.getItem('pos_user');
           const user = userStr ? JSON.parse(userStr) : null;
 
-          await api.post(`/orders/${targetOrderId}/pay`, {
+          const payRes = await api.post(`/orders/${targetOrderId}/pay`, {
             paymentMethod,
             amountPaid,
             discountPercent: orderData?.discountPercent || 0,
             finalAmount: normalizedTotal,
             cashierId: user?.id || user?.sub,
+            customerId: resolvedCustomerId || orderToComplete?.customerId || undefined,
+            customerPhone: resolvedCustomerPhone || orderToComplete?.customerPhone || undefined,
           });
+          const paidOrderData = payRes.data || {};
 
           // Clear tempQrCreatedId so handleClose won't delete the completed order
           setTempQrCreatedId(null);
@@ -498,7 +580,9 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
               branchId: orderData.branchId || '1',
               items: orderData.items,
               discountPercent: orderData.discountPercent || 0,
-              voucherCode: orderToComplete?.voucherCode || orderData.voucherCode || undefined,
+              voucherCode: paidOrderData.voucherCode || orderToComplete?.voucherCode || orderData.voucherCode || undefined,
+              customerPhone: paidOrderData.customerPhone || resolvedCustomerPhone || undefined,
+              pointsEarned: paidOrderData.pointsEarned || 0,
               totalAmount: orderData.totalAmount || normalizedTotal,
               finalAmount: normalizedTotal,
               createdAt: new Date().toISOString(),
@@ -624,6 +708,65 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ orderId, orderData, 
             </div>
             <span className="text-2xl font-extrabold text-blue-600">{formatCurrency(normalizedTotal)}</span>
           </div>
+
+          {/* Thành viên tích điểm ngay tại bước thanh toán */}
+          {resolvedCustomerPhone ? (
+            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">
+              <div className="flex items-center gap-2 font-semibold">
+                <UserCheck size={15} className="text-emerald-600 shrink-0" />
+                <span>
+                  Tích điểm thành viên: <b>{modalCustomer ? `${modalCustomer.fullName} (${modalCustomer.phone})` : resolvedCustomerPhone}</b>
+                </span>
+              </div>
+              {modalCustomer && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalCustomer(null);
+                    setModalPhoneInput('');
+                  }}
+                  className="text-emerald-700 hover:text-red-600 font-bold ml-2 cursor-pointer"
+                >
+                  Đổi
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-3">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-1.5">
+                Tích điểm thành viên (nếu khách đọc SĐT tại quầy)
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  type="tel"
+                  value={modalPhoneInput}
+                  onChange={(e) => {
+                    setModalPhoneInput(e.target.value);
+                    setModalCustMsg(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleModalLookupCustomer();
+                    }
+                  }}
+                  placeholder="Nhập SĐT khách hàng..."
+                  className="flex-1 px-3 py-1.5 text-xs bg-white border border-zinc-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleModalLookupCustomer}
+                  disabled={isLookingUpModalCust}
+                  className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-900 text-white text-xs font-bold rounded-lg disabled:opacity-50 cursor-pointer"
+                >
+                  {isLookingUpModalCust ? '...' : 'Gắn SĐT'}
+                </button>
+              </div>
+              {modalCustMsg && (
+                <p className="text-[11px] text-amber-700 mt-1">{modalCustMsg}</p>
+              )}
+            </div>
+          )}
 
           <div>
             <label className="block text-sm font-semibold text-zinc-900 mb-3">Phương thức thanh toán</label>

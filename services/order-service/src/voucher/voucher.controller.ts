@@ -17,8 +17,12 @@ export class VoucherController {
   constructor(private readonly voucherService: VoucherService) {}
 
   @Get()
-  findAllHttp(@Query('branchId') branchId?: string) {
-    return this.voucherService.findAll(branchId);
+  findAllHttp(
+    @Query('branchId') branchId?: string,
+    @Query('customerId') customerId?: string,
+    @Query('includePersonal') includePersonal?: string,
+  ) {
+    return this.voucherService.findAll(branchId, customerId, includePersonal === 'true');
   }
 
   @Post()
@@ -42,14 +46,27 @@ export class VoucherController {
   }
 
   @Post('validate')
-  validateHttp(@Body() body: { code: string; subtotal: number; branchId?: string }) {
-    return this.voucherService.validateVoucher(body?.code, body?.subtotal, body?.branchId);
+  validateHttp(
+    @Body() body: { code: string; subtotal: number; branchId?: string; customerId?: string },
+  ) {
+    return this.voucherService.validateVoucher(
+      body?.code,
+      body?.subtotal,
+      body?.branchId,
+      body?.customerId,
+    );
   }
 
   // --- RabbitMQ RPC Patterns ---
   @MessagePattern('get_vouchers')
-  getVouchersRpc(@Payload() data?: { branchId?: string }) {
-    return this.voucherService.findAll(data?.branchId);
+  getVouchersRpc(
+    @Payload() data?: { branchId?: string; customerId?: string; includePersonal?: boolean },
+  ) {
+    return this.voucherService.findAll(
+      data?.branchId,
+      data?.customerId,
+      Boolean(data?.includePersonal),
+    );
   }
 
   @MessagePattern('create_voucher')
@@ -90,13 +107,14 @@ export class VoucherController {
 
   @MessagePattern('validate_voucher')
   async validateVoucherRpc(
-    @Payload() data: { code: string; subtotal: number; branchId?: string },
+    @Payload() data: { code: string; subtotal: number; branchId?: string; customerId?: string },
   ) {
     try {
       return await this.voucherService.validateVoucher(
         data?.code,
         data?.subtotal,
         data?.branchId,
+        data?.customerId,
       );
     } catch (err: any) {
       throw new RpcException(err?.response || { statusCode: 400, message: err?.message });

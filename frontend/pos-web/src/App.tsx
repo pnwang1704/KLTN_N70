@@ -19,6 +19,7 @@ import { TimesheetModal } from './components/TimesheetModal';
 import { HeldOrdersDrawer } from './components/HeldOrdersDrawer';
 import { QrOrderApprovalModal } from './components/QrOrderApprovalModal';
 import { VoucherManagementModal } from './components/VoucherManagementModal';
+import { CustomerManagementModal } from './components/CustomerManagementModal';
 import { useSocket } from './hooks/useSocket';
 import api from './lib/axios';
 import type { Product } from './types';
@@ -37,6 +38,7 @@ function App() {
   const [showExpenseModal, setShowExpenseModal] = useState<boolean>(false);
   const [showShiftManagementModal, setShowShiftManagementModal] = useState<boolean>(false);
   const [showVoucherManagementModal, setShowVoucherManagementModal] = useState<boolean>(false);
+  const [showCustomerManagementModal, setShowCustomerManagementModal] = useState<boolean>(false);
   const [showAttendanceKiosk, setShowAttendanceKiosk] = useState<boolean>(false);
   const [showTimesheetModal, setShowTimesheetModal] = useState<boolean>(false);
   const [showQrApprovalModal, setShowQrApprovalModal] = useState<boolean>(false);
@@ -156,6 +158,7 @@ function App() {
         onOpenExpenseModal={() => setShowExpenseModal(true)}
         onOpenShiftManagement={() => setShowShiftManagementModal(true)}
         onOpenVoucherManagement={() => setShowVoucherManagementModal(true)}
+        onOpenCustomerManagement={() => setShowCustomerManagementModal(true)}
         onOpenAttendanceKiosk={() => setShowAttendanceKiosk(true)}
         onOpenTimesheet={() => setShowTimesheetModal(true)}
         pendingQrCount={pendingQrOrders.length}
@@ -292,6 +295,13 @@ function App() {
         isOpen={showVoucherManagementModal}
         onClose={() => setShowVoucherManagementModal(false)}
         branches={branches}
+      />
+
+      {/* Customer Loyalty & Membership Modal */}
+      <CustomerManagementModal
+        isOpen={showCustomerManagementModal}
+        onClose={() => setShowCustomerManagementModal(false)}
+        userRole={user?.role}
       />
 
       {/* Attendance Kiosk Modal (Face Verification Check-in/out) */}

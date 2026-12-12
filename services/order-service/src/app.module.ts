@@ -16,6 +16,10 @@ import { Attendance } from './attendance/entities/attendance.entity';
 import { AttendanceModule } from './attendance/attendance.module';
 import { Voucher } from './voucher/entities/voucher.entity';
 import { VoucherModule } from './voucher/voucher.module';
+import { Customer } from './customer/entities/customer.entity';
+import { PointTransaction } from './customer/entities/point-transaction.entity';
+import { LoyaltySetting } from './customer/entities/loyalty-setting.entity';
+import { CustomerModule } from './customer/customer.module';
 
 const dbUrl = process.env.DATABASE_URL || 'postgres://user:password@localhost:5432/db';
 const isSsl = process.env.DATABASE_SSL === 'true' || dbUrl.includes('sslmode=require') || dbUrl.includes('neon.tech');
@@ -25,7 +29,7 @@ const isSsl = process.env.DATABASE_SSL === 'true' || dbUrl.includes('sslmode=req
     TypeOrmModule.forRoot({
       type: 'postgres',
       url: dbUrl,
-      entities: [Order, OrderItem, OrderItemTopping, Payment, Expense, Shift, Employee, Attendance, Voucher],
+      entities: [Order, OrderItem, OrderItemTopping, Payment, Expense, Shift, Employee, Attendance, Voucher, Customer, PointTransaction, LoyaltySetting],
       synchronize: true, // dev only
       ssl: isSsl ? { rejectUnauthorized: false } : false,
       extra: isSsl ? { ssl: { rejectUnauthorized: false } } : undefined,
@@ -35,6 +39,7 @@ const isSsl = process.env.DATABASE_SSL === 'true' || dbUrl.includes('sslmode=req
     EmployeeModule,
     AttendanceModule,
     VoucherModule,
+    CustomerModule,
   ],
   controllers: [AppController],
   providers: [AppService],

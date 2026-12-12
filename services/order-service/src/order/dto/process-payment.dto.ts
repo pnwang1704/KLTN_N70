@@ -18,4 +18,10 @@ export class ProcessPaymentDto {
 
   @IsOptional()
   cashierId?: string;
+
+  @IsOptional()
+  customerId?: string;
+
+  @IsOptional()
+  customerPhone?: string;
 }

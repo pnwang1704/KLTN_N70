@@ -227,7 +227,17 @@ export const TableMap: React.FC<TableMapProps> = ({
           )}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
-            {branchTables.map((tbl) => {
+            {(() => {
+              const knownIds = new Set(branchTables.map((t) => t.tableId));
+              const extraOrderTables = Array.from(
+                new Set(
+                  activeOrders
+                    .map((o) => String(o.tableId || '').trim())
+                    .filter((id) => id && !knownIds.has(id)),
+                ),
+              ).map((id) => ({ tableId: id, name: `Bàn ${id}`, area: 'Ngoài danh sách' }));
+              return [...branchTables, ...extraOrderTables];
+            })().map((tbl) => {
               const tableId = tbl.tableId;
               const tableOrders = activeOrders.filter(o => o.tableId === tableId);
               const confirmedOrders = tableOrders.filter(o => o.status !== 'WAITING_CONFIRM');
