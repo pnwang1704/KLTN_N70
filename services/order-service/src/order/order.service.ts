@@ -953,10 +953,11 @@ export class OrderService {
       }
     }
 
-    // Query expenses in the shift period
+    // Query expenses in the shift period (chỉ tính chi tiền mặt tại quầy SHIFT_CASH, loại trừ PAYROLL để không làm âm két ca)
     const expenseQuery = this.expenseRepository
       .createQueryBuilder('expense')
       .where('expense.branchId = :branchId', { branchId })
+      .andWhere("(expense.category IS NULL OR expense.category != 'PAYROLL')")
       .andWhere('expense.createdAt >= :startDate', { startDate })
       .andWhere('expense.createdAt <= :endDate', { endDate })
       .orderBy('expense.createdAt', 'DESC');

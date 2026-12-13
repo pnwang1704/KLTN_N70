@@ -1,5 +1,7 @@
-import { Controller, Get, Post, Put, Body, Param, Query, Inject, Req } from '@nestjs/common';
+import { Controller, Get, Post, Put, Body, Param, Query, Inject, Req, Headers } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
+import { JwtService } from '@nestjs/jwt';
+import { firstValueFrom, timeout } from 'rxjs';
 import { Roles } from './common/decorators/roles.decorator';
 import { Public } from './common/decorators/public.decorator';
 
@@ -7,20 +9,43 @@ import { Public } from './common/decorators/public.decorator';
 export class EmployeeController {
   constructor(
     @Inject('ORDER_SERVICE') private readonly orderClient: ClientProxy,
+    private readonly jwtService: JwtService,
   ) {}
 
   @Public()
   @Get()
-  getEmployees(
+  async getEmployees(
     @Req() req: any,
+    @Headers('authorization') authHeader?: string,
     @Query('branchId') queryBranchId?: string,
     @Query('isActive') isActive?: string,
   ) {
+    let isPrivileged = false;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const decoded: any = this.jwtService.verify(authHeader.slice(7).trim());
+        if (decoded?.role === 'ADMIN' || decoded?.role === 'MANAGER') {
+          isPrivileged = true;
+        }
+      } catch {}
+    }
+
     const branchId = queryBranchId || req.user?.branchId || '1';
-    return this.orderClient.send('get_employees', {
-      branchId,
-      isActive: isActive !== undefined ? isActive === 'true' || isActive === '1' : undefined,
-    });
+    const list: any[] = await firstValueFrom(
+      this.orderClient
+        .send('get_employees', {
+          branchId,
+          isActive: isActive !== undefined ? isActive === 'true' || isActive === '1' : undefined,
+        })
+        .pipe(timeout(8000)),
+    );
+
+    if (isPrivileged || !Array.isArray(list)) {
+      return list;
+    }
+
+    // Ẩn tuyệt đối mã PIN, số tài khoản ngân hàng và mức lương khi gọi từ Kiosk công khai / không phải ADMIN-MANAGER
+    return list.map(({ pinCode, bankAccount, bankName, hourlyRate, monthlySalary, defaultAllowance, ...safe }) => safe);
   }
 
   @Roles('ADMIN', 'MANAGER', 'CASHIER')

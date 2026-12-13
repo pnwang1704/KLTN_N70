@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, Logger } from '@nes
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, IsNull } from 'typeorm';
 import { Attendance } from './entities/attendance.entity';
+import { PayrollPeriod, PayrollPeriodStatus } from '../payroll/entities/payroll-period.entity';
 import { CheckInDto } from './dto/check-in.dto';
 import { CheckOutDto } from './dto/check-out.dto';
 import { GetTimesheetDto } from './dto/get-timesheet.dto';
@@ -16,9 +17,28 @@ export class AttendanceService {
   constructor(
     @InjectRepository(Attendance)
     private readonly attendanceRepository: Repository<Attendance>,
+    @InjectRepository(PayrollPeriod)
+    private readonly payrollPeriodRepository: Repository<PayrollPeriod>,
     private readonly employeeService: EmployeeService,
     private readonly shiftService: ShiftService,
   ) {}
+
+  private async assertAttendanceMonthNotLocked(branchId: string, date: Date): Promise<void> {
+    const month = date.getMonth() + 1;
+    const year = date.getFullYear();
+    const locked = await this.payrollPeriodRepository.findOne({
+      where: { branchId: String(branchId), month, year },
+    });
+    if (
+      locked &&
+      (locked.status === PayrollPeriodStatus.CONFIRMED ||
+        locked.status === PayrollPeriodStatus.PAID)
+    ) {
+      throw new BadRequestException(
+        `Kỳ lương tháng ${month}/${year} của chi nhánh này đã chốt (${locked.status}) — không thể ghi nhận hoặc thay đổi chấm công!`,
+      );
+    }
+  }
 
   private parseTimeToMinutes(timeStr: string): number {
     const [h, m] = timeStr.split(':').map(Number);
@@ -86,6 +106,7 @@ export class AttendanceService {
     }
 
     const now = new Date();
+    await this.assertAttendanceMonthNotLocked(dto.branchId, now);
 
     // Check if employee already has an open check-in (not checked out yet)
     const openAttendance = await this.attendanceRepository.findOne({
@@ -102,9 +123,11 @@ export class AttendanceService {
 
       const diffHours = (now.getTime() - checkInDate.getTime()) / (1000 * 60 * 60);
       if (!isSameDay || diffHours > 16) {
-        // Tự động chốt ca cũ từ ngày trước để tránh kẹt trạng thái vào ca mới
-        openAttendance.checkOutAt = new Date(checkInDate.getTime() + 8 * 60 * 60 * 1000);
-        await this.attendanceRepository.save(openAttendance);
+        // Giữ nguyên bản ghi quên Check-out của ngày cũ (không tự bịa giờ, không chạm vào kỳ lương đã khóa)
+        // để bộ quét Anomaly trong Bảng lương cảnh báo cho Manager xác nhận giờ tan ca thực tế.
+        this.logger.warn(
+          `NV ${employee.employeeCode} còn 1 ca ngày cũ (${checkInDate.toISOString()}) chưa Check-out — cho phép mở ca mới và giữ anomaly để Manager xử lý.`,
+        );
       } else {
         const inTimeStr = checkInDate.toLocaleTimeString('vi-VN', {
           hour: '2-digit',
@@ -170,13 +193,42 @@ export class AttendanceService {
       );
     }
 
+    await this.assertAttendanceMonthNotLocked(
+      openAttendance.branchId,
+      new Date(openAttendance.checkInAt),
+    );
+
     const now = new Date();
+    await this.assertAttendanceMonthNotLocked(dto.branchId, now);
     const diffMs = now.getTime() - new Date(openAttendance.checkInAt).getTime();
     const hours = Math.max(0, Math.round((diffMs / 3600000) * 100) / 100);
 
     openAttendance.checkOutAt = now;
     openAttendance.checkOutPhoto = dto.snapshotPhoto;
     openAttendance.workingHours = hours;
+
+    // Kiểm tra về sớm (EARLY_LEAVE) so với giờ kết thúc ca làm việc
+    try {
+      const shifts = await this.shiftService.findAll({
+        branchId: openAttendance.branchId,
+        activeOnly: false,
+      });
+      const matchedShift = shifts.find(
+        (s) =>
+          (openAttendance.shiftId && s.id === openAttendance.shiftId) ||
+          s.code === openAttendance.shiftCode,
+      );
+      if (matchedShift && openAttendance.status === 'ON_TIME') {
+        const startMin = this.parseTimeToMinutes(matchedShift.startTime);
+        const endMin = this.parseTimeToMinutes(matchedShift.endTime);
+        const nowMin = now.getHours() * 60 + now.getMinutes();
+        const grace = Number(matchedShift.gracePeriodMinutes || 15);
+        // Chỉ áp dụng kiểm tra về sớm cho ca trong ngày (startMin < endMin)
+        if (startMin < endMin && nowMin < endMin - grace) {
+          openAttendance.status = 'EARLY_LEAVE';
+        }
+      }
+    } catch {}
 
     if (dto.faceVerified !== undefined) {
       openAttendance.isFaceVerified = dto.faceVerified;

@@ -130,6 +130,12 @@ export class EmployeeService implements OnApplicationBootstrap {
     employee.fullName = dto.fullName;
     employee.role = dto.role || 'WAITER';
     employee.pinCode = dto.pinCode || '1234';
+    employee.salaryType = dto.salaryType === 'MONTHLY' ? 'MONTHLY' : 'HOURLY';
+    employee.hourlyRate = dto.hourlyRate !== undefined ? Math.max(0, Number(dto.hourlyRate)) : 28000;
+    employee.monthlySalary = dto.monthlySalary !== undefined ? Math.max(0, Number(dto.monthlySalary)) : 7500000;
+    employee.defaultAllowance = dto.defaultAllowance !== undefined ? Math.max(0, Number(dto.defaultAllowance)) : 300000;
+    employee.bankName = dto.bankName?.trim() || null;
+    employee.bankAccount = dto.bankAccount?.trim() || null;
     employee.avatarUrl = dto.avatarUrl || null;
     employee.faceDescriptor = dto.faceDescriptor || null;
     employee.isActive = dto.isActive !== undefined ? dto.isActive : true;
@@ -153,6 +159,12 @@ export class EmployeeService implements OnApplicationBootstrap {
     if (dto.fullName !== undefined) employee.fullName = dto.fullName;
     if (dto.role !== undefined) employee.role = dto.role;
     if (dto.pinCode !== undefined) employee.pinCode = dto.pinCode;
+    if (dto.salaryType !== undefined) employee.salaryType = dto.salaryType === 'MONTHLY' ? 'MONTHLY' : 'HOURLY';
+    if (dto.hourlyRate !== undefined) employee.hourlyRate = Math.max(0, Number(dto.hourlyRate));
+    if (dto.monthlySalary !== undefined) employee.monthlySalary = Math.max(0, Number(dto.monthlySalary));
+    if (dto.defaultAllowance !== undefined) employee.defaultAllowance = Math.max(0, Number(dto.defaultAllowance));
+    if (dto.bankName !== undefined) employee.bankName = dto.bankName?.trim() || null;
+    if (dto.bankAccount !== undefined) employee.bankAccount = dto.bankAccount?.trim() || null;
     if (dto.avatarUrl !== undefined) employee.avatarUrl = dto.avatarUrl;
     if (dto.faceDescriptor !== undefined) employee.faceDescriptor = dto.faceDescriptor;
     if (dto.isActive !== undefined) employee.isActive = dto.isActive;

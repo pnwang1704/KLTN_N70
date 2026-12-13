@@ -26,8 +26,10 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
-      // Bắt lỗi 401 Unauthorized (Token hết hạn / Sai token)
+    const reqUrl = String(error?.config?.url || '');
+    const isKioskReq = reqUrl.includes('/payroll/kiosk') || reqUrl.includes('kioskToken=');
+    if (error.response && error.response.status === 401 && !isKioskReq) {
+      // Bắt lỗi 401 Unauthorized (Token hết hạn / Sai token) — không áp dụng cho Kiosk PIN
       localStorage.removeItem('pos_token');
       localStorage.removeItem('pos_user');
       // Bắn event để App.tsx bắt và re-render (hoặc reload trang)

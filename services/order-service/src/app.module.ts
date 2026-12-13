@@ -20,6 +20,10 @@ import { Customer } from './customer/entities/customer.entity';
 import { PointTransaction } from './customer/entities/point-transaction.entity';
 import { LoyaltySetting } from './customer/entities/loyalty-setting.entity';
 import { CustomerModule } from './customer/customer.module';
+import { PayrollSetting } from './payroll/entities/payroll-setting.entity';
+import { PayrollPeriod } from './payroll/entities/payroll-period.entity';
+import { PayrollItem } from './payroll/entities/payroll-item.entity';
+import { PayrollModule } from './payroll/payroll.module';
 
 const dbUrl = process.env.DATABASE_URL || 'postgres://user:password@localhost:5432/db';
 const isSsl = process.env.DATABASE_SSL === 'true' || dbUrl.includes('sslmode=require') || dbUrl.includes('neon.tech');
@@ -29,7 +33,7 @@ const isSsl = process.env.DATABASE_SSL === 'true' || dbUrl.includes('sslmode=req
     TypeOrmModule.forRoot({
       type: 'postgres',
       url: dbUrl,
-      entities: [Order, OrderItem, OrderItemTopping, Payment, Expense, Shift, Employee, Attendance, Voucher, Customer, PointTransaction, LoyaltySetting],
+      entities: [Order, OrderItem, OrderItemTopping, Payment, Expense, Shift, Employee, Attendance, Voucher, Customer, PointTransaction, LoyaltySetting, PayrollSetting, PayrollPeriod, PayrollItem],
       synchronize: true, // dev only
       ssl: isSsl ? { rejectUnauthorized: false } : false,
       extra: isSsl ? { ssl: { rejectUnauthorized: false } } : undefined,
@@ -40,6 +44,7 @@ const isSsl = process.env.DATABASE_SSL === 'true' || dbUrl.includes('sslmode=req
     AttendanceModule,
     VoucherModule,
     CustomerModule,
+    PayrollModule,
   ],
   controllers: [AppController],
   providers: [AppService],
