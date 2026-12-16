@@ -14,6 +14,9 @@ import {
   DollarSign,
   Edit3,
   Clock,
+  Unlock,
+  Calendar,
+  Plus,
 } from 'lucide-react';
 import api from '../lib/axios';
 import { formatCurrency, cn } from '../lib/utils';
@@ -48,6 +51,14 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [isActionLoading, setIsActionLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [confirmWarnings, setConfirmWarnings] = useState<string[]>([]);
+
+  // Mở lại kỳ lương CONFIRMED -> DRAFT (chỉ ADMIN)
+  const [showReopenModal, setShowReopenModal] = useState(false);
+  const [reopenReason, setReopenReason] = useState('');
+
+  // Thêm ngày lễ mới trong Tab Chính sách
+  const [newHolidayDate, setNewHolidayDate] = useState('');
 
   // Chỉnh sửa từng phiếu lương ở DRAFT
   const [editingItem, setEditingItem] = useState<any | null>(null);
@@ -82,7 +93,8 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
   const [settings, setSettings] = useState<any | null>(null);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
 
-  const canSwitchBranch = user?.role === 'ADMIN' || !user?.branchId;
+  const isAdmin = user?.role === 'ADMIN';
+  const canSwitchBranch = isAdmin || !user?.branchId;
 
   useEffect(() => {
     if (branchId && branchId.toUpperCase() !== 'ALL') {
@@ -169,8 +181,11 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
     if (!period) return;
     setIsActionLoading(true);
     setFeedback(null);
+    setConfirmWarnings([]);
     try {
-      await api.post(`/payroll/periods/${period.id}/confirm`, {});
+      const res = await api.post(`/payroll/periods/${period.id}/confirm`, {});
+      const warns = Array.isArray(res.data?.warnings) ? res.data.warnings : [];
+      setConfirmWarnings(warns);
       setFeedback({
         type: 'success',
         text: `Đã CHỐT (CONFIRMED) kỳ lương Tháng ${period.month}/${period.year}. Toàn bộ Snapshot & bảng công tháng này đã được khóa cứng!`,
@@ -180,6 +195,33 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
       setFeedback({
         type: 'error',
         text: err?.response?.data?.message || 'Không thể chốt kỳ lương.',
+      });
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const handleReopenPeriod = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!period || !reopenReason.trim()) return;
+    setIsActionLoading(true);
+    setFeedback(null);
+    setConfirmWarnings([]);
+    try {
+      await api.post(`/payroll/periods/${period.id}/reopen`, {
+        reason: reopenReason.trim(),
+      });
+      setShowReopenModal(false);
+      setReopenReason('');
+      setFeedback({
+        type: 'success',
+        text: `Đã mở lại kỳ lương Tháng ${period.month}/${period.year} về trạng thái DRAFT. Bạn có thể sửa chấm công và bấm "Tính lại bảng lương" (các khoản thưởng/phạt/tạm ứng đã nhập tay được giữ nguyên).`,
+      });
+      await loadPeriodsHistory();
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        text: err?.response?.data?.message || 'Không thể mở lại kỳ lương.',
       });
     } finally {
       setIsActionLoading(false);
@@ -332,13 +374,30 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!settings) return;
+    if (!settings || !isAdmin) return;
     setIsSavingSettings(true);
     setFeedback(null);
     try {
-      const res = await api.put('/payroll/settings', settings);
+      const payload = {
+        standardWorkDays: Number(settings.standardWorkDays),
+        standardHoursPerDay: Number(settings.standardHoursPerDay),
+        otMinThresholdMinutes: Number(settings.otMinThresholdMinutes),
+        otMultiplierWeekday: Number(settings.otMultiplierWeekday),
+        otMultiplierWeekend: Number(settings.otMultiplierWeekend),
+        otMultiplierHoliday: Number(settings.otMultiplierHoliday),
+        requireOtApproval: Boolean(settings.requireOtApproval),
+        fullTimeMaxOneDayPerDate: Boolean(settings.fullTimeMaxOneDayPerDate),
+        freeLateCountPerMonth: Number(settings.freeLateCountPerMonth),
+        latePenaltyAmount: Number(settings.latePenaltyAmount),
+        earlyLeavePenaltyAmount: Number(settings.earlyLeavePenaltyAmount),
+        attendanceBonusAmount: Number(settings.attendanceBonusAmount),
+        attendanceBonusMinDays: Number(settings.attendanceBonusMinDays),
+        maxShiftHoursAnomaly: Number(settings.maxShiftHoursAnomaly),
+        holidayDates: Array.isArray(settings.holidayDates) ? settings.holidayDates : [],
+      };
+      const res = await api.put('/payroll/settings', payload);
       setSettings(res.data);
-      setFeedback({ type: 'success', text: 'Đã lưu chính sách lương động thành công!' });
+      setFeedback({ type: 'success', text: 'Đã lưu chính sách lương động & danh sách ngày lễ thành công!' });
     } catch (err: any) {
       setFeedback({ type: 'error', text: err?.response?.data?.message || 'Lưu chính sách thất bại.' });
     } finally {
@@ -504,17 +563,55 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
                     )}
 
                     {period.status === 'CONFIRMED' && (
-                      <button
-                        onClick={handlePay}
-                        disabled={isActionLoading}
-                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm disabled:opacity-50 cursor-pointer"
-                      >
-                        <CheckCircle2 size={14} /> Xác nhận Trả lương & Tạo Phiếu chi
-                      </button>
+                      <>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReopenReason('');
+                              setShowReopenModal(true);
+                            }}
+                            disabled={isActionLoading}
+                            className="px-3.5 py-2 bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          >
+                            <Unlock size={14} /> Mở lại kỳ lương
+                          </button>
+                        )}
+                        <button
+                          onClick={handlePay}
+                          disabled={isActionLoading}
+                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm disabled:opacity-50 cursor-pointer"
+                        >
+                          <CheckCircle2 size={14} /> Xác nhận Trả lương & Tạo Phiếu chi
+                        </button>
+                      </>
                     )}
                   </div>
                 )}
               </div>
+
+              {/* Cảnh báo mềm khi chốt kỳ lương của tháng chưa kết thúc */}
+              {confirmWarnings.length > 0 && (
+                <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 text-xs text-amber-900 space-y-1">
+                  {confirmWarnings.map((w, idx) => (
+                    <div key={idx} className="flex items-start gap-2 font-semibold">
+                      <AlertTriangle size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                      <span>{w}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Thông tin đã từng mở lại kỳ lương (audit) */}
+              {period?.reopenReason && period.status === 'DRAFT' && (
+                <div className="bg-orange-50 border border-orange-200 rounded-2xl px-4 py-2.5 text-xs text-orange-900 flex items-center gap-2">
+                  <Unlock size={14} className="text-orange-600 shrink-0" />
+                  <span>
+                    Kỳ lương từng được mở lại bởi <strong>{period.reopenedBy || 'ADMIN'}</strong> — Lý do:{' '}
+                    <em>"{period.reopenReason}"</em>
+                  </span>
+                </div>
+              )}
 
               {/* Anomaly Warning Box (Chặn chốt lương nếu còn chấm công lỗi) */}
               {anomalies.length > 0 && (
@@ -599,6 +696,7 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
                           <th className="px-3 py-3 text-center">OT (Raw / Duyệt)</th>
                           <th className="px-3 py-3 text-center">Trễ / Sớm</th>
                           <th className="px-3 py-3 text-right">Lương + OT</th>
+                          <th className="px-3 py-3 text-right">Phụ trội Lễ</th>
                           <th className="px-3 py-3 text-right">Phụ cấp & Thưởng</th>
                           <th className="px-3 py-3 text-right">Phạt & Ứng</th>
                           <th className="px-3 py-3 text-right">Thực lãnh</th>
@@ -652,6 +750,16 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
                               <div>{formatCurrency(it.basePay)}</div>
                               {Number(it.otPay) > 0 && (
                                 <div className="text-[10px] text-blue-600">+{formatCurrency(it.otPay)} OT</div>
+                              )}
+                            </td>
+                            <td className="px-3 py-3 text-right font-semibold">
+                              {Number(it.holidayPay || 0) > 0 ? (
+                                <div>
+                                  <div className="text-rose-700 font-bold">+{formatCurrency(it.holidayPay)}</div>
+                                  <div className="text-[10px] text-zinc-500">{Number(it.holidayHours || 0)}h lễ</div>
+                                </div>
+                              ) : (
+                                <span className="text-zinc-400">0 đ</span>
                               )}
                             </td>
                             <td className="px-3 py-3 text-right text-emerald-700 font-semibold">
@@ -797,6 +905,12 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
           {/* TAB 3: Chính sách lương động */}
           {activeTab === 'SETTINGS' && settings && (
             <form onSubmit={handleSaveSettings} className="space-y-4 max-w-3xl">
+              {!isAdmin && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 font-semibold">
+                  🔒 Chế độ chỉ xem: Chỉ Quản trị viên (ADMIN) mới có quyền chỉnh sửa chính sách lương & danh sách ngày lễ toàn chuỗi.
+                </div>
+              )}
+              <fieldset disabled={!isAdmin} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-zinc-50 p-5 rounded-2xl border border-zinc-200">
                 <div>
                   <label className="block text-xs font-bold text-zinc-700 mb-1">Số công chuẩn / tháng (Full-time)</label>
@@ -932,13 +1046,87 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
                   Full-time tối đa 1 công/ngày (giờ vượt đẩy sang OT)
                 </label>
               </div>
-              <button
-                type="submit"
-                disabled={isSavingSettings}
-                className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
-              >
-                <Save size={16} /> {isSavingSettings ? 'Đang lưu...' : 'Lưu chính sách lương'}
-              </button>
+
+              {/* Quản lý danh sách Ngày lễ (YYYY-MM-DD) động */}
+              <div className="bg-zinc-50 p-5 rounded-2xl border border-zinc-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-extrabold uppercase text-zinc-800 flex items-center gap-1.5">
+                      <Calendar size={14} className="text-rose-600" />
+                      Danh sách Ngày lễ áp dụng hệ số ×{settings.otMultiplierHoliday || 3} ({(settings.holidayDates || []).length} ngày)
+                    </h4>
+                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                      Nhân viên làm việc vào các ngày dưới đây được tự động hưởng phụ trội ngày lễ và OT lễ (theo giờ Việt Nam +07:00).
+                    </p>
+                  </div>
+                  {isAdmin && (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="date"
+                        value={newHolidayDate}
+                        onChange={(e) => setNewHolidayDate(e.target.value)}
+                        className="px-2.5 py-1.5 bg-white border border-zinc-300 rounded-lg text-xs font-semibold"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newHolidayDate) return;
+                          const cur: string[] = Array.isArray(settings.holidayDates) ? settings.holidayDates : [];
+                          if (!cur.includes(newHolidayDate)) {
+                            setSettings({
+                              ...settings,
+                              holidayDates: [...cur, newHolidayDate].sort(),
+                            });
+                          }
+                          setNewHolidayDate('');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus size={12} /> Thêm ngày lễ
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {(Array.isArray(settings.holidayDates) ? settings.holidayDates : []).length === 0 ? (
+                    <span className="text-xs text-zinc-400 italic">Chưa cấu hình ngày lễ nào.</span>
+                  ) : (
+                    (settings.holidayDates as string[]).map((d) => (
+                      <span
+                        key={d}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 text-rose-800 border border-rose-200 text-xs font-bold"
+                      >
+                        {d}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSettings({
+                                ...settings,
+                                holidayDates: (settings.holidayDates as string[]).filter((x) => x !== d),
+                              })
+                            }
+                            className="text-rose-500 hover:text-rose-800 cursor-pointer"
+                            title="Xóa ngày lễ"
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+              </fieldset>
+              {isAdmin && (
+                <button
+                  type="submit"
+                  disabled={isSavingSettings}
+                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  <Save size={16} /> {isSavingSettings ? 'Đang lưu...' : 'Lưu chính sách lương'}
+                </button>
+              )}
             </form>
           )}
         </div>
@@ -1192,6 +1380,62 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
                 className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs cursor-pointer"
               >
                 Lưu mức lương
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Sub-Modal: Mở lại kỳ lương CONFIRMED -> DRAFT (chỉ ADMIN) */}
+      {showReopenModal && period && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleReopenPeriod}
+            className="bg-white rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b pb-2.5">
+              <h3 className="font-extrabold text-zinc-900 flex items-center gap-2">
+                <Unlock size={16} className="text-orange-600" />
+                Mở lại kỳ lương Tháng {period.month}/{period.year}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowReopenModal(false)}
+                className="text-zinc-400 hover:text-zinc-800 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="text-xs text-zinc-600 leading-relaxed">
+              Thao tác này sẽ chuyển kỳ lương từ <strong>CONFIRMED</strong> về <strong>DRAFT</strong>, mở khóa bảng chấm công tháng này và xóa Snapshot cũ. Toàn bộ các khoản thưởng/phạt/tạm ứng/phụ cấp nhập tay vẫn được giữ nguyên.
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-zinc-700 mb-1">
+                Lý do mở lại kỳ lương *
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={reopenReason}
+                onChange={(e) => setReopenReason(e.target.value)}
+                placeholder="VD: Chốt nhầm trước khi kết thúc tháng / bổ sung công nhân viên quên chấm công..."
+                className="w-full px-3 py-2 border border-zinc-300 rounded-xl text-xs focus:outline-none focus:border-orange-500"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowReopenModal(false)}
+                className="px-4 py-2 rounded-xl bg-zinc-100 font-bold text-xs cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={isActionLoading || !reopenReason.trim()}
+                className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                Xác nhận Mở lại (DRAFT)
               </button>
             </div>
           </form>

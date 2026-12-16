@@ -20,6 +20,7 @@ import { firstValueFrom, timeout } from 'rxjs';
 import type { Response } from 'express';
 import { Public } from './common/decorators/public.decorator';
 import { Roles } from './common/decorators/roles.decorator';
+import { ReopenPayrollDto, UpdatePayrollSettingsDto } from './dto/payroll.dto';
 
 @Controller('payroll')
 export class PayrollController {
@@ -27,6 +28,15 @@ export class PayrollController {
     @Inject('ORDER_SERVICE') private readonly orderClient: ClientProxy,
     private readonly jwtService: JwtService,
   ) {}
+
+  private buildActor(req: any) {
+    return {
+      userId: req?.user?.sub || req?.user?.id,
+      username: req?.user?.username || req?.user?.name || req?.user?.sub,
+      role: req?.user?.role,
+      branchId: req?.user?.branchId ? String(req.user.branchId) : null,
+    };
+  }
 
   @Roles('ADMIN', 'MANAGER')
   @Get('settings')
@@ -36,11 +46,14 @@ export class PayrollController {
     );
   }
 
-  @Roles('ADMIN', 'MANAGER')
+  // Chỉ ADMIN được chỉnh sửa chính sách lương & danh sách ngày lễ toàn chuỗi
+  @Roles('ADMIN')
   @Put('settings')
-  updateSettings(@Body() body: any) {
+  updateSettings(@Req() req: any, @Body() dto: UpdatePayrollSettingsDto) {
     return firstValueFrom(
-      this.orderClient.send({ cmd: 'update_payroll_settings' }, body).pipe(timeout(8000)),
+      this.orderClient
+        .send({ cmd: 'update_payroll_settings' }, { ...dto, actor: this.buildActor(req) })
+        .pipe(timeout(8000)),
     );
   }
 
@@ -51,16 +64,14 @@ export class PayrollController {
     @Query('branchId') branchId?: string,
     @Query('year') year?: string,
   ) {
-    // Khóa đa chi nhánh: MANAGER chỉ được xem bảng lương chi nhánh của mình
+    const actor = this.buildActor(req);
     const scopedBranchId =
-      req.user?.role === 'MANAGER' && req.user?.branchId
-        ? String(req.user.branchId)
-        : branchId;
+      actor.role === 'MANAGER' && actor.branchId ? actor.branchId : branchId;
     return firstValueFrom(
       this.orderClient
         .send(
           { cmd: 'list_payroll_periods' },
-          { branchId: scopedBranchId, year: year ? Number(year) : undefined },
+          { branchId: scopedBranchId, year: year ? Number(year) : undefined, actor },
         )
         .pipe(timeout(8000)),
     );
@@ -68,9 +79,11 @@ export class PayrollController {
 
   @Roles('ADMIN', 'MANAGER')
   @Get('periods/:id')
-  getPeriodDetail(@Param('id') id: string) {
+  getPeriodDetail(@Req() req: any, @Param('id') id: string) {
     return firstValueFrom(
-      this.orderClient.send({ cmd: 'get_payroll_period_detail' }, { id }).pipe(timeout(10000)),
+      this.orderClient
+        .send({ cmd: 'get_payroll_period_detail' }, { id, actor: this.buildActor(req) })
+        .pipe(timeout(10000)),
     );
   }
 
@@ -80,32 +93,51 @@ export class PayrollController {
     @Req() req: any,
     @Body() body: { branchId: string; month: number; year: number },
   ) {
+    const actor = this.buildActor(req);
     const scopedBranchId =
-      req.user?.role === 'MANAGER' && req.user?.branchId
-        ? String(req.user.branchId)
-        : body.branchId;
+      actor.role === 'MANAGER' && actor.branchId ? actor.branchId : body.branchId;
     return firstValueFrom(
       this.orderClient
-        .send({ cmd: 'generate_payroll_period' }, { ...body, branchId: scopedBranchId })
+        .send(
+          { cmd: 'generate_payroll_period' },
+          { ...body, branchId: scopedBranchId, actor },
+        )
         .pipe(timeout(15000)),
     );
   }
 
   @Roles('ADMIN', 'MANAGER')
   @Patch('items/:itemId')
-  updateItem(@Param('itemId') itemId: string, @Body() body: any) {
+  updateItem(@Req() req: any, @Param('itemId') itemId: string, @Body() body: any) {
     return firstValueFrom(
-      this.orderClient.send({ cmd: 'update_payroll_item' }, { itemId, body }).pipe(timeout(8000)),
+      this.orderClient
+        .send({ cmd: 'update_payroll_item' }, { itemId, body, actor: this.buildActor(req) })
+        .pipe(timeout(8000)),
     );
   }
 
   @Roles('ADMIN', 'MANAGER')
   @Post('periods/:id/confirm')
   confirmPeriod(@Param('id') id: string, @Req() req: any) {
-    const confirmedBy = req.user?.username || req.user?.sub || req.user?.id || 'ADMIN';
+    const actor = this.buildActor(req);
+    const confirmedBy = actor.username || actor.userId || 'ADMIN';
     return firstValueFrom(
       this.orderClient
-        .send({ cmd: 'confirm_payroll_period' }, { id, confirmedBy })
+        .send({ cmd: 'confirm_payroll_period' }, { id, confirmedBy, actor })
+        .pipe(timeout(10000)),
+    );
+  }
+
+  // Chỉ ADMIN được phép mở lại kỳ lương CONFIRMED -> DRAFT (bắt buộc nhập lý do)
+  @Roles('ADMIN')
+  @Post('periods/:id/reopen')
+  reopenPeriod(@Param('id') id: string, @Body() dto: ReopenPayrollDto, @Req() req: any) {
+    return firstValueFrom(
+      this.orderClient
+        .send(
+          { cmd: 'reopen_payroll_period' },
+          { id, reason: dto.reason, actor: this.buildActor(req) },
+        )
         .pipe(timeout(10000)),
     );
   }
@@ -117,12 +149,13 @@ export class PayrollController {
     @Body() body: { createExpense?: boolean },
     @Req() req: any,
   ) {
-    const paidBy = req.user?.username || req.user?.sub || req.user?.id || 'ADMIN';
+    const actor = this.buildActor(req);
+    const paidBy = actor.username || actor.userId || 'ADMIN';
     return firstValueFrom(
       this.orderClient
         .send(
           { cmd: 'pay_payroll_period' },
-          { id, paidBy, createExpense: body?.createExpense !== false },
+          { id, paidBy, createExpense: body?.createExpense !== false, actor },
         )
         .pipe(timeout(12000)),
     );
@@ -131,12 +164,16 @@ export class PayrollController {
   @Roles('ADMIN', 'MANAGER')
   @Patch('anomalies/:attendanceId/fix')
   fixAnomaly(
+    @Req() req: any,
     @Param('attendanceId') attendanceId: string,
     @Body() body: { checkInAt?: string; checkOutAt: string; status?: string },
   ) {
     return firstValueFrom(
       this.orderClient
-        .send({ cmd: 'fix_attendance_anomaly' }, { attendanceId, ...body })
+        .send(
+          { cmd: 'fix_attendance_anomaly' },
+          { attendanceId, ...body, actor: this.buildActor(req) },
+        )
         .pipe(timeout(8000)),
     );
   }
@@ -158,9 +195,11 @@ export class PayrollController {
   // Xuất file Excel (.xlsx) chuẩn công thức =SUM(...)
   @Roles('ADMIN', 'MANAGER')
   @Get('periods/:id/export/excel')
-  async exportExcel(@Param('id') id: string, @Res() res: Response) {
+  async exportExcel(@Req() req: any, @Param('id') id: string, @Res() res: Response) {
     const result = await firstValueFrom(
-      this.orderClient.send({ cmd: 'export_payroll_excel' }, { id }).pipe(timeout(20000)),
+      this.orderClient
+        .send({ cmd: 'export_payroll_excel' }, { id, actor: this.buildActor(req) })
+        .pipe(timeout(20000)),
     );
     const buffer = Buffer.from(result.base64, 'base64');
     res.setHeader(
@@ -171,7 +210,7 @@ export class PayrollController {
     res.send(buffer);
   }
 
-  // Xuất phiếu lương PDF A5 hoặc in nhiệt 80mm (chỉ cho ADMIN/MANAGER qua Bearer JWT hoặc đúng chủ phiếu qua kioskToken 5 phút)
+  // Xuất phiếu lương PDF A5 hoặc in nhiệt 80mm (chỉ cho ADMIN/MANAGER đúng chi nhánh qua Bearer JWT hoặc đúng chủ phiếu qua kioskToken 5 phút)
   @Public()
   @Get('items/:itemId/export/pdf')
   async exportPdf(
@@ -182,6 +221,7 @@ export class PayrollController {
     @Res() res: Response,
   ) {
     let isAuthorizedAdmin = false;
+    let adminActor: any = undefined;
     let kioskEmployeeId: string | null = null;
 
     if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -189,6 +229,12 @@ export class PayrollController {
         const decoded: any = this.jwtService.verify(authHeader.slice(7).trim());
         if (decoded?.role === 'ADMIN' || decoded?.role === 'MANAGER') {
           isAuthorizedAdmin = true;
+          adminActor = {
+            userId: decoded.sub || decoded.id,
+            username: decoded.username || decoded.name,
+            role: decoded.role,
+            branchId: decoded.branchId ? String(decoded.branchId) : null,
+          };
         }
       } catch {}
     }
@@ -203,12 +249,21 @@ export class PayrollController {
     }
 
     if (!isAuthorizedAdmin && !kioskEmployeeId) {
-      throw new UnauthorizedException('Vui lòng đăng nhập Quản trị hoặc xác thực PIN Kiosk để tải phiếu lương');
+      throw new UnauthorizedException(
+        'Vui lòng đăng nhập Quản trị hoặc xác thực PIN Kiosk để tải phiếu lương',
+      );
     }
 
     const result = await firstValueFrom(
       this.orderClient
-        .send({ cmd: 'export_payslip_pdf' }, { itemId, format: format === 'thermal' ? 'thermal' : 'a5' })
+        .send(
+          { cmd: 'export_payslip_pdf' },
+          {
+            itemId,
+            format: format === 'thermal' ? 'thermal' : 'a5',
+            actor: isAuthorizedAdmin ? adminActor : undefined,
+          },
+        )
         .pipe(timeout(20000)),
     );
 

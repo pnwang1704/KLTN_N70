@@ -38,12 +38,22 @@ export class AttendanceController {
     @Query('toDate') toDate?: string,
     @Query('employeeId') employeeId?: string,
   ) {
-    const branchId = queryBranchId || req.user?.branchId;
+    const actor = {
+      userId: req.user?.sub || req.user?.id,
+      username: req.user?.username || req.user?.name,
+      role: req.user?.role,
+      branchId: req.user?.branchId ? String(req.user.branchId) : null,
+    };
+    const branchId =
+      actor.role === 'MANAGER' && actor.branchId
+        ? actor.branchId
+        : queryBranchId || actor.branchId || undefined;
     return this.orderClient.send('get_timesheet', {
       branchId,
       fromDate,
       toDate,
       employeeId,
+      actor,
     });
   }
 }

@@ -101,17 +101,16 @@ export const TimesheetModal: React.FC<TimesheetModalProps> = ({
 
   const [activeTab, setActiveTab] = useState<'timesheet' | 'employees' | 'users'>('timesheet');
 
+  const getVnTodayDateStr = () => {
+    const vn = new Date(Date.now() + 7 * 60 * 60 * 1000);
+    return vn.toISOString().split('T')[0];
+  };
+
   // Timesheet Tab State
   const [attendances, setAttendances] = useState<AttendanceRecord[]>([]);
   const [loadingAttendances, setLoadingAttendances] = useState<boolean>(true);
-  const [filterFromDate, setFilterFromDate] = useState<string>(() => {
-    const d = new Date();
-    return d.toISOString().split('T')[0];
-  });
-  const [filterToDate, setFilterToDate] = useState<string>(() => {
-    const d = new Date();
-    return d.toISOString().split('T')[0];
-  });
+  const [filterFromDate, setFilterFromDate] = useState<string>(() => getVnTodayDateStr());
+  const [filterToDate, setFilterToDate] = useState<string>(() => getVnTodayDateStr());
   const [filterEmployeeId, setFilterEmployeeId] = useState<string>('');
 
   // Photo Audit Modal

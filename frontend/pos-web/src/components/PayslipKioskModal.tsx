@@ -258,6 +258,14 @@ export const PayslipKioskModal: React.FC<PayslipKioskModalProps> = ({
                           <span className="text-right font-semibold text-zinc-900">
                             {formatCurrency(Number(it.basePay) + Number(it.otPay))}
                           </span>
+                          {Number(it.holidayPay || 0) > 0 && (
+                            <>
+                              <span>Phụ trội Ngày lễ ({Number(it.holidayHours || 0)}h):</span>
+                              <span className="text-right font-semibold text-rose-700">
+                                +{formatCurrency(it.holidayPay)}
+                              </span>
+                            </>
+                          )}
                           <span>Phụ cấp & Thưởng:</span>
                           <span className="text-right font-semibold text-emerald-700">
                             +{formatCurrency(Number(it.allowance) + Number(it.attendanceBonus) + Number(it.manualBonus))}

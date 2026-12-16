@@ -6,6 +6,7 @@ import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import { PayrollPeriod } from './entities/payroll-period.entity';
 import { PayrollItem } from './entities/payroll-item.entity';
+import { ActorContext, assertManagerBranchAccess } from '../common/types/actor.type';
 
 @Injectable()
 export class PayrollExportService {
@@ -23,9 +24,13 @@ export class PayrollExportService {
   /**
    * Xuất bảng lương kỳ dạng Excel (.xlsx) chuẩn doanh nghiệp với công thức =SUM(...)
    */
-  async buildExcelBuffer(periodId: string): Promise<{ filename: string; buffer: Buffer }> {
+  async buildExcelBuffer(
+    periodId: string,
+    actor?: ActorContext,
+  ): Promise<{ filename: string; buffer: Buffer }> {
     const period = await this.periodRepo.findOne({ where: { id: periodId } });
     if (!period) throw new NotFoundException('Không tìm thấy kỳ lương');
+    assertManagerBranchAccess(actor, period.branchId, 'bảng lương xuất Excel');
 
     const items = await this.itemRepo.find({
       where: { periodId: period.id },
@@ -40,38 +45,39 @@ export class PayrollExportService {
       views: [{ state: 'frozen', ySplit: 4 }],
     });
 
-    // Tiêu đề báo cáo
-    ws.mergeCells('A1:O1');
+    // Tiêu đề báo cáo (16 cột: A..P)
+    ws.mergeCells('A1:P1');
     const titleCell = ws.getCell('A1');
     titleCell.value = `BẢNG LƯƠNG NHÂN VIÊN — CHI NHÁNH ${period.branchId} — THÁNG ${period.month}/${period.year}`;
     titleCell.font = { name: 'Arial', size: 14, bold: true, color: { argb: 'FF1E3A8A' } };
     titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(1).height = 28;
 
-    ws.mergeCells('A2:O2');
+    ws.mergeCells('A2:P2');
     const subCell = ws.getCell('A2');
-    subCell.value = `Trạng thái: ${period.status} | Tổng nhân sự: ${items.length} | Xuất lúc: ${new Date().toLocaleString('vi-VN')}`;
+    subCell.value = `Trạng thái: ${period.status} | Tổng nhân sự: ${items.length} | Xuất lúc: ${new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}`;
     subCell.font = { name: 'Arial', size: 10, italic: true, color: { argb: 'FF4B5563' } };
     subCell.alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(2).height = 20;
 
-    // Header dòng 4
+    // Header dòng 4 (A..P = 16 cột, chèn cột K = Phụ trội Lễ)
     const headers = [
-      'Mã NV',
-      'Họ và tên',
-      'Chức vụ',
-      'Loại lương',
-      'Số công',
-      'Tổng giờ',
-      'Giờ OT duyệt',
-      'Trễ / Sớm',
-      'Lương chính',
-      'Tiền OT',
-      'Phụ cấp',
-      'Thưởng (CC + Thêm)',
-      'Phạt + Khấu trừ',
-      'Tạm ứng',
-      'THỰC LÃNH (VNĐ)',
+      'Mã NV',               // A (1)
+      'Họ và tên',           // B (2)
+      'Chức vụ',             // C (3)
+      'Loại lương',          // D (4)
+      'Số công',             // E (5)
+      'Tổng giờ',            // F (6)
+      'Giờ OT duyệt',        // G (7)
+      'Trễ / Sớm',           // H (8)
+      'Lương chính',         // I (9)
+      'Tiền OT',             // J (10)
+      'Phụ trội Lễ',         // K (11)
+      'Phụ cấp',             // L (12)
+      'Thưởng (CC + Thêm)',  // M (13)
+      'Phạt + Khấu trừ',     // N (14)
+      'Tạm ứng',             // O (15)
+      'THỰC LÃNH (VNĐ)',     // P (16)
     ];
 
     const headerRow = ws.getRow(4);
@@ -105,19 +111,23 @@ export class PayrollExportService {
         Number(it.totalWorkingHours || 0),
         Number(it.approvedOtHours || 0),
         `${it.lateCount || 0}/${it.earlyLeaveCount || 0}`,
-        Number(it.basePay || 0),
-        Number(it.otPay || 0),
-        Number(it.allowance || 0),
-        totalBonus,
-        totalPenalty,
-        Number(it.advanceAmount || 0),
-        // Công thức Excel tính thực lãnh từng dòng
-        { formula: `MAX(0, I${rowNum}+J${rowNum}+K${rowNum}+L${rowNum}-M${rowNum}-N${rowNum})`, result: Number(it.netSalary || 0) },
+        Number(it.basePay || 0),       // I (9)
+        Number(it.otPay || 0),         // J (10)
+        Number(it.holidayPay || 0),    // K (11)
+        Number(it.allowance || 0),     // L (12)
+        totalBonus,                    // M (13)
+        totalPenalty,                  // N (14)
+        Number(it.advanceAmount || 0), // O (15)
+        // Công thức Excel sống tính thực lãnh từng dòng (I+J+K+L+M-N-O)
+        {
+          formula: `MAX(0, I${rowNum}+J${rowNum}+K${rowNum}+L${rowNum}+M${rowNum}-N${rowNum}-O${rowNum})`,
+          result: Number(it.netSalary || 0),
+        },
       ];
 
       row.height = 20;
       row.eachCell((cell, colNumber) => {
-        cell.font = { name: 'Arial', size: 10, bold: colNumber === 15 };
+        cell.font = { name: 'Arial', size: 10, bold: colNumber === 16 };
         cell.border = {
           top: { style: 'thin', color: { argb: 'FFE5E7EB' } },
           bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } },
@@ -132,13 +142,13 @@ export class PayrollExportService {
         } else {
           cell.alignment = { horizontal: 'left', vertical: 'middle' };
         }
-        if (colNumber === 15) {
+        if (colNumber === 16) {
           cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF047857' } };
         }
       });
     });
 
-    // Dòng TỔNG CỘNG dùng công thức =SUM(...)
+    // Dòng TỔNG CỘNG dùng công thức =SUM(...) khớp chuẩn 16 cột A..P
     const endDataRow = Math.max(startDataRow, startDataRow + items.length - 1);
     const totalRowNum = startDataRow + items.length;
     const totalRow = ws.getRow(totalRowNum);
@@ -158,6 +168,7 @@ export class PayrollExportService {
       { col: 13, letter: 'M', fmt: '#,##0' },
       { col: 14, letter: 'N', fmt: '#,##0' },
       { col: 15, letter: 'O', fmt: '#,##0' },
+      { col: 16, letter: 'P', fmt: '#,##0' },
     ];
 
     if (items.length > 0) {
@@ -182,7 +193,7 @@ export class PayrollExportService {
       else cell.alignment = { horizontal: 'center', vertical: 'middle' };
     });
 
-    const widths = [10, 24, 12, 12, 10, 11, 13, 10, 15, 14, 14, 18, 16, 14, 18];
+    const widths = [10, 24, 12, 12, 10, 11, 13, 10, 15, 14, 15, 14, 18, 16, 14, 18];
     widths.forEach((w, idx) => {
       ws.getColumn(idx + 1).width = w;
     });
@@ -222,6 +233,7 @@ export class PayrollExportService {
   async buildPayslipPdfBuffer(
     itemId: string,
     format: 'a5' | 'thermal' = 'a5',
+    actor?: ActorContext,
   ): Promise<{ filename: string; buffer: Buffer; employeeId: string }> {
     const item = await this.itemRepo.findOne({
       where: { id: itemId },
@@ -230,6 +242,7 @@ export class PayrollExportService {
     if (!item || !item.period) {
       throw new NotFoundException('Không tìm thấy phiếu lương');
     }
+    assertManagerBranchAccess(actor, item.period.branchId, 'phiếu lương PDF');
 
     const period = item.period;
     const snap = item.calculationSnapshot;
@@ -302,6 +315,9 @@ export class PayrollExportService {
         drawRow('Tài khoản nhận:', `${snap.bankName ? snap.bankName + ' - ' : ''}${snap.bankAccountMasked}`);
       }
       drawRow('Công / Tổng giờ:', `${item.workDays} công • ${item.totalWorkingHours} giờ`);
+      if (Number(item.holidayHours || 0) > 0) {
+        drawRow('Giờ làm Ngày lễ:', `${item.holidayHours} giờ`);
+      }
       drawRow('OT duyệt / Trễ-Sớm:', `${item.approvedOtHours}h OT • ${item.lateCount} trễ / ${item.earlyLeaveCount} sớm`);
 
       doc.moveDown(0.2);
@@ -309,6 +325,7 @@ export class PayrollExportService {
 
       drawRow('Lương chính:', this.formatVnd(item.basePay));
       if (Number(item.otPay) > 0) drawRow('Tiền tăng ca (OT):', `+ ${this.formatVnd(item.otPay)}`);
+      if (Number(item.holidayPay) > 0) drawRow('Phụ trội Ngày lễ:', `+ ${this.formatVnd(item.holidayPay)}`);
       if (Number(item.allowance) > 0) drawRow('Phụ cấp:', `+ ${this.formatVnd(item.allowance)}`);
       if (Number(item.attendanceBonus) > 0) drawRow('Thưởng chuyên cần:', `+ ${this.formatVnd(item.attendanceBonus)}`);
       if (Number(item.manualBonus) > 0) drawRow('Thưởng khác:', `+ ${this.formatVnd(item.manualBonus)}`);
