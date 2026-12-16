@@ -2,7 +2,22 @@ import { Controller, Post, Get, Put, Patch, Delete, Body, Param, Query, Inject, 
 import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import { Roles } from './common/decorators/roles.decorator';
-import { CreateIngredientDto, UpdateIngredientDto, CreateRecipeDto, UpdateRecipeDto, StockInDto } from './dto/inventory.dto';
+import {
+  CreateIngredientDto,
+  UpdateIngredientDto,
+  CreateRecipeDto,
+  UpdateRecipeDto,
+  StockInDto,
+  CreateSupplierDto,
+  UpdateSupplierDto,
+  CreatePurchaseOrderDto,
+  CreatePurchaseOrderFromForecastDto,
+  UpdateDraftPurchaseOrderDto,
+  ReceivePurchaseOrderDto,
+  CreateStockTransferDto,
+  ShipStockTransferDto,
+  ReceiveStockTransferDto,
+} from './dto/inventory.dto';
 
 @Controller('inventory')
 export class InventoryController {
@@ -316,18 +331,18 @@ export class InventoryController {
 
   @Roles('ADMIN', 'MANAGER')
   @Post('suppliers')
-  createSupplier(@Body() body: any) {
+  createSupplier(@Body() dto: CreateSupplierDto) {
     return firstValueFrom(
-      this.inventoryClient.send('create_supplier', body || {}).pipe(timeout(10000)),
+      this.inventoryClient.send('create_supplier', dto).pipe(timeout(10000)),
     );
   }
 
   @Roles('ADMIN', 'MANAGER')
   @Put('suppliers/:id')
-  updateSupplier(@Param('id') id: string, @Body() body: any) {
+  updateSupplier(@Param('id') id: string, @Body() dto: UpdateSupplierDto) {
     return firstValueFrom(
       this.inventoryClient
-        .send('update_supplier', { id, dto: body || {} })
+        .send('update_supplier', { id, dto })
         .pipe(timeout(10000)),
     );
   }
@@ -346,12 +361,15 @@ export class InventoryController {
 
   @Roles('ADMIN', 'MANAGER')
   @Post('purchase-orders/from-forecast')
-  createPurchaseOrdersFromForecast(@Req() req: any, @Body() body: any) {
-    const scopedBranchId = this.resolveBranchId(req, body?.branchId);
+  createPurchaseOrdersFromForecast(
+    @Req() req: any,
+    @Body() dto: CreatePurchaseOrderFromForecastDto,
+  ) {
+    const scopedBranchId = this.resolveBranchId(req, dto.branchId);
     return firstValueFrom(
       this.inventoryClient
         .send('create_purchase_orders_from_forecast', {
-          ...(body || {}),
+          ...dto,
           branchId: scopedBranchId,
           createdBy: this.resolveActor(req),
         })
@@ -369,12 +387,12 @@ export class InventoryController {
 
   @Roles('ADMIN', 'MANAGER')
   @Post('purchase-orders')
-  createPurchaseOrder(@Req() req: any, @Body() body: any) {
-    const scopedBranchId = this.resolveBranchId(req, body?.branchId);
+  createPurchaseOrder(@Req() req: any, @Body() dto: CreatePurchaseOrderDto) {
+    const scopedBranchId = this.resolveBranchId(req, dto.branchId);
     return firstValueFrom(
       this.inventoryClient
         .send('create_purchase_order', {
-          ...(body || {}),
+          ...dto,
           branchId: scopedBranchId,
           createdBy: this.resolveActor(req),
         })
@@ -384,10 +402,13 @@ export class InventoryController {
 
   @Roles('ADMIN', 'MANAGER')
   @Patch('purchase-orders/:id')
-  updateDraftPurchaseOrder(@Param('id') id: string, @Body() body: any) {
+  updateDraftPurchaseOrder(
+    @Param('id') id: string,
+    @Body() dto: UpdateDraftPurchaseOrderDto,
+  ) {
     return firstValueFrom(
       this.inventoryClient
-        .send('update_draft_purchase_order', { id, dto: body || {} })
+        .send('update_draft_purchase_order', { id, dto })
         .pipe(timeout(10000)),
     );
   }
@@ -412,13 +433,17 @@ export class InventoryController {
 
   @Roles('ADMIN', 'MANAGER')
   @Post('purchase-orders/:id/receive')
-  receivePurchaseOrder(@Req() req: any, @Param('id') id: string, @Body() body: any) {
+  receivePurchaseOrder(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: ReceivePurchaseOrderDto,
+  ) {
     return firstValueFrom(
       this.inventoryClient
         .send('receive_purchase_order', {
           id,
           dto: {
-            ...(body || {}),
+            ...dto,
             receivedBy: this.resolveActor(req),
           },
         })
@@ -448,11 +473,11 @@ export class InventoryController {
 
   @Roles('ADMIN', 'MANAGER')
   @Post('transfers')
-  createStockTransfer(@Req() req: any, @Body() body: any) {
+  createStockTransfer(@Req() req: any, @Body() dto: CreateStockTransferDto) {
     return firstValueFrom(
       this.inventoryClient
         .send('create_stock_transfer', {
-          ...(body || {}),
+          ...dto,
           requestedBy: this.resolveActor(req),
         })
         .pipe(timeout(10000)),
@@ -461,13 +486,17 @@ export class InventoryController {
 
   @Roles('ADMIN', 'MANAGER')
   @Post('transfers/:id/ship')
-  shipStockTransfer(@Req() req: any, @Param('id') id: string, @Body() body: any) {
+  shipStockTransfer(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: ShipStockTransferDto,
+  ) {
     return firstValueFrom(
       this.inventoryClient
         .send('ship_stock_transfer', {
           id,
           dto: {
-            ...(body || {}),
+            ...(dto || {}),
             actorRole: req?.user?.role,
             actorBranchId: req?.user?.branchId ? String(req.user.branchId) : null,
             shippedBy: this.resolveActor(req),
@@ -479,13 +508,17 @@ export class InventoryController {
 
   @Roles('ADMIN', 'MANAGER')
   @Post('transfers/:id/receive')
-  receiveStockTransfer(@Req() req: any, @Param('id') id: string, @Body() body: any) {
+  receiveStockTransfer(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: ReceiveStockTransferDto,
+  ) {
     return firstValueFrom(
       this.inventoryClient
         .send('receive_stock_transfer', {
           id,
           dto: {
-            ...(body || {}),
+            ...(dto || {}),
             actorRole: req?.user?.role,
             actorBranchId: req?.user?.branchId ? String(req.user.branchId) : null,
             receivedBy: this.resolveActor(req),
