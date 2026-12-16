@@ -204,7 +204,9 @@ export class PayrollService implements OnModuleInit {
       if (!rec.checkOutAt) {
         reason = 'Chưa Check-out (thiếu giờ tan ca)';
       } else if (hours === null || hours <= 0) {
-        reason = 'Số giờ làm việc <= 0h (không hợp lệ)';
+        reason = 'Số giờ làm việc <= 0h (nghi ngờ quên Check-in bấm bù)';
+      } else if (hours < 0.25) {
+        reason = `Ca làm việc quá ngắn (${Math.round(hours * 60)} phút < 15 phút — nghi ngờ quên Check-in bấm bù)`;
       } else if (hours > settings.maxShiftHoursAnomaly) {
         reason = `Ca làm việc kéo dài bất thường (${hours}h > ${settings.maxShiftHoursAnomaly}h)`;
       }
@@ -229,7 +231,7 @@ export class PayrollService implements OnModuleInit {
 
   async fixAttendanceAnomaly(
     attendanceId: string,
-    dto: { checkOutAt: string; status?: string },
+    dto: { checkInAt?: string; checkOutAt: string; status?: string },
   ): Promise<Attendance> {
     const record = await this.attendanceRepo.findOne({
       where: { id: attendanceId },
@@ -239,7 +241,7 @@ export class PayrollService implements OnModuleInit {
       throw new NotFoundException('Không tìm thấy bản ghi chấm công');
     }
 
-    // Khóa bảng attendances: chặn sửa nếu kỳ lương tháng đó đã CONFIRMED / PAID
+    // Khóa bảng attendances: chặn sửa nếu kỳ lương tháng cũ đã CONFIRMED / PAID
     const locked = await this.isPeriodLocked(record.branchId, new Date(record.checkInAt));
     if (locked) {
       const d = new Date(record.checkInAt);
@@ -248,16 +250,34 @@ export class PayrollService implements OnModuleInit {
       );
     }
 
+    let effectiveCheckIn = new Date(record.checkInAt);
+    if (dto.checkInAt) {
+      const parsedIn = new Date(dto.checkInAt);
+      if (Number.isNaN(parsedIn.getTime())) {
+        throw new BadRequestException('Thời gian Check-in không hợp lệ');
+      }
+      const newMonthLocked = await this.isPeriodLocked(record.branchId, parsedIn);
+      if (newMonthLocked) {
+        throw new BadRequestException(
+          `Không thể chuyển giờ Check-in sang tháng ${parsedIn.getMonth() + 1}/${parsedIn.getFullYear()} vì kỳ lương tháng đó đã chốt!`,
+        );
+      }
+      effectiveCheckIn = parsedIn;
+    }
+
     const checkOutDate = new Date(dto.checkOutAt);
     if (Number.isNaN(checkOutDate.getTime())) {
       throw new BadRequestException('Thời gian Check-out không hợp lệ');
     }
-    const diffMs = checkOutDate.getTime() - new Date(record.checkInAt).getTime();
+    const diffMs = checkOutDate.getTime() - effectiveCheckIn.getTime();
     if (diffMs <= 0) {
       throw new BadRequestException('Giờ Check-out phải lớn hơn giờ Check-in');
     }
 
     const hours = Math.round((diffMs / 3600000) * 100) / 100;
+    if (hours < 0.25) {
+      throw new BadRequestException('Tổng thời lượng ca sau khi sửa phải ít nhất 15 phút (0.25h)');
+    }
     const settings = await this.ensureDefaultSettings();
     if (hours > settings.maxShiftHoursAnomaly) {
       throw new BadRequestException(
@@ -265,6 +285,7 @@ export class PayrollService implements OnModuleInit {
       );
     }
 
+    record.checkInAt = effectiveCheckIn;
     record.checkOutAt = checkOutDate;
     record.workingHours = hours;
     if (dto.status && ['ON_TIME', 'LATE', 'EARLY_LEAVE'].includes(dto.status)) {

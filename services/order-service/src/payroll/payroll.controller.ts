@@ -76,7 +76,7 @@ export class PayrollController {
   @Patch('anomalies/:attendanceId/fix')
   fixAnomalyHttp(
     @Param('attendanceId') attendanceId: string,
-    @Body() body: { checkOutAt: string; status?: string },
+    @Body() body: { checkInAt?: string; checkOutAt: string; status?: string },
   ) {
     return this.payrollService.fixAttendanceAnomaly(attendanceId, body);
   }
@@ -154,9 +154,10 @@ export class PayrollController {
   }
 
   @MessagePattern({ cmd: 'fix_attendance_anomaly' })
-  fixAnomalyRpc(@Payload() data: { attendanceId: string; checkOutAt: string; status?: string }) {
+  fixAnomalyRpc(@Payload() data: { attendanceId: string; checkInAt?: string; checkOutAt: string; status?: string }) {
     return this.wrapRpc(() =>
       this.payrollService.fixAttendanceAnomaly(data.attendanceId, {
+        checkInAt: data.checkInAt,
         checkOutAt: data.checkOutAt,
         status: data.status,
       }),

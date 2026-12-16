@@ -132,7 +132,7 @@ export class PayrollController {
   @Patch('anomalies/:attendanceId/fix')
   fixAnomaly(
     @Param('attendanceId') attendanceId: string,
-    @Body() body: { checkOutAt: string; status?: string },
+    @Body() body: { checkInAt?: string; checkOutAt: string; status?: string },
   ) {
     return firstValueFrom(
       this.orderClient

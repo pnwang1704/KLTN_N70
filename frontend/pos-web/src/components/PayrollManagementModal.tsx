@@ -60,8 +60,9 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
     note: '',
   });
 
-  // Sửa chấm công bất thường ngay tại màn hình DRAFT
+  // Sửa chấm công bất thường ngay tại màn hình DRAFT (cho phép sửa cả Check-in & Check-out)
   const [fixingAnomaly, setFixingAnomaly] = useState<any | null>(null);
+  const [fixCheckInTime, setFixCheckInTime] = useState<string>('');
   const [fixCheckOutTime, setFixCheckOutTime] = useState<string>('');
   const [fixStatus, setFixStatus] = useState<string>('ON_TIME');
 
@@ -238,20 +239,27 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
 
   const openFixAnomaly = (anom: any) => {
     setFixingAnomaly(anom);
-    const inDate = new Date(anom.checkInAt);
-    const defaultOut = new Date(inDate.getTime() + 8 * 3600 * 1000);
     const pad = (n: number) => String(n).padStart(2, '0');
-    const localIso = `${defaultOut.getFullYear()}-${pad(defaultOut.getMonth() + 1)}-${pad(defaultOut.getDate())}T${pad(defaultOut.getHours())}:${pad(defaultOut.getMinutes())}`;
-    setFixCheckOutTime(localIso);
+    const toLocalInput = (d: Date) =>
+      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+    const inDate = new Date(anom.checkInAt);
+    const outDate = anom.checkOutAt
+      ? new Date(anom.checkOutAt)
+      : new Date(inDate.getTime() + 8 * 3600 * 1000);
+
+    setFixCheckInTime(toLocalInput(inDate));
+    setFixCheckOutTime(toLocalInput(outDate));
     setFixStatus('ON_TIME');
   };
 
   const handleSaveFixAnomaly = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fixingAnomaly || !fixCheckOutTime) return;
+    if (!fixingAnomaly || !fixCheckInTime || !fixCheckOutTime) return;
     setIsActionLoading(true);
     try {
       await api.patch(`/payroll/anomalies/${fixingAnomaly.attendanceId}/fix`, {
+        checkInAt: new Date(fixCheckInTime).toISOString(),
         checkOutAt: new Date(fixCheckOutTime).toISOString(),
         status: fixStatus,
       });
@@ -531,7 +539,7 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
                           onClick={() => openFixAnomaly(a)}
                           className="shrink-0 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg text-xs flex items-center gap-1 cursor-pointer"
                         >
-                          <Clock size={13} /> Bổ sung Check-out
+                          <Clock size={13} /> Sửa Check-in / Out
                         </button>
                       </div>
                     ))}
@@ -1043,6 +1051,16 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
               Check-in: <b>{new Date(fixingAnomaly.checkInAt).toLocaleString('vi-VN')}</b> • {fixingAnomaly.reason}
             </p>
             <div className="space-y-3 text-xs">
+              <div>
+                <label className="font-bold text-zinc-700 block mb-1">Giờ Check-in chính xác</label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={fixCheckInTime}
+                  onChange={(e) => setFixCheckInTime(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-xl font-semibold"
+                />
+              </div>
               <div>
                 <label className="font-bold text-zinc-700 block mb-1">Giờ Check-out chính xác</label>
                 <input
