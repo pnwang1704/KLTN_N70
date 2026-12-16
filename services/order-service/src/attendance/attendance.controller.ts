@@ -4,6 +4,7 @@ import { AttendanceService } from './attendance.service';
 import { CheckInDto } from './dto/check-in.dto';
 import { CheckOutDto } from './dto/check-out.dto';
 import { GetTimesheetDto } from './dto/get-timesheet.dto';
+import { ActorContext } from '../common/types/actor.type';
 
 @Controller('attendances')
 export class AttendanceController {
@@ -35,12 +36,12 @@ export class AttendanceController {
   }
 
   @MessagePattern('get_timesheet')
-  async getTimesheetMsg(@Payload() dto: GetTimesheetDto) {
+  async getTimesheetMsg(@Payload() dto: GetTimesheetDto & { actor?: ActorContext }) {
     try {
-      return await this.attendanceService.getTimesheet(dto || {});
+      return await this.attendanceService.getTimesheet(dto || {}, dto?.actor);
     } catch (err: any) {
       throw new RpcException({
-        statusCode: err.status || err.statusCode || 400,
+        statusCode: typeof err?.getStatus === 'function' ? err.getStatus() : err.status || err.statusCode || 400,
         message: err.message || 'Lỗi truy vấn bảng công',
       });
     }

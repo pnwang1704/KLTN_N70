@@ -109,6 +109,24 @@ export class TelegramLoyaltyService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Gửi thông báo vận hành nhân sự / bảng lương tới Admin/Manager qua TELEGRAM_ADMIN_CHAT_ID.
+   * Bỏ qua êm nếu chưa cấu hình biến môi trường, tuyệt đối không làm lỗi luồng nghiệp vụ chính.
+   */
+  async sendAdminNotification(text: string): Promise<boolean> {
+    const adminChatId = String(process.env.TELEGRAM_ADMIN_CHAT_ID || '').trim();
+    if (!this.token || !adminChatId || !text) {
+      return false;
+    }
+    try {
+      await this.sendMessage(adminChatId, text);
+      return true;
+    } catch (err: any) {
+      this.logger.warn(`Telegram sendAdminNotification error: ${err?.message}`);
+      return false;
+    }
+  }
+
   private async answerCallbackQuery(callbackQueryId: string, text?: string) {
     if (!this.token) return;
     try {

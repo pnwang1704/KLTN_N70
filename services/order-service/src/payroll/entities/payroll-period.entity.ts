@@ -61,6 +61,15 @@ export class PayrollPeriod {
   @Column({ type: 'varchar', nullable: true })
   paidBy?: string | null;
 
+  @Column({ type: 'timestamptz', nullable: true })
+  reopenedAt?: Date | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  reopenedBy?: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  reopenReason?: string | null;
+
   // Idempotency link tới bảng expenses khi chuyển CONFIRMED -> PAID
   @Column({ type: 'uuid', nullable: true })
   expenseId?: string | null;

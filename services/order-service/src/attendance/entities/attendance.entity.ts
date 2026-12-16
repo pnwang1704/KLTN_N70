@@ -49,6 +49,12 @@ export class Attendance {
   @Column({ default: 'ON_TIME' })
   status: string; // 'ON_TIME' | 'LATE' | 'EARLY_LEAVE'
 
+  @Column({ type: 'int', default: 0 })
+  lateMinutes: number;
+
+  @Column({ type: 'int', default: 0 })
+  earlyLeaveMinutes: number;
+
   @Column({ type: 'boolean', default: true })
   isFaceVerified: boolean;
 
