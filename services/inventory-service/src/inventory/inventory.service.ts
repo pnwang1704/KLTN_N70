@@ -9,6 +9,7 @@ import { Ingredient } from './entities/ingredient.entity';
 import {
   InventoryTransaction,
   InventoryTransactionType,
+  InventoryReferenceType,
 } from './entities/inventory-transaction.entity';
 import { CreateIngredientDto } from './dto/create-ingredient.dto';
 import { UpdateIngredientDto } from './dto/update-ingredient.dto';
@@ -346,6 +347,17 @@ export class InventoryService implements OnModuleInit {
     if (dto.currentStock !== undefined) payload.currentStock = initStock;
     if (dto.minStock !== undefined) payload.minStock = minVal;
     if (dto.costPerUnit !== undefined) payload.costPerUnit = costVal;
+    if (dto.purchaseUnit !== undefined) payload.purchaseUnit = dto.purchaseUnit?.trim() || null;
+    if (dto.conversionFactor !== undefined) {
+      payload.conversionFactor = Math.max(0.0001, Number(dto.conversionFactor) || 1);
+    }
+    if (dto.allowedVariancePercent !== undefined) {
+      payload.allowedVariancePercent =
+        dto.allowedVariancePercent === null ? null : Number(dto.allowedVariancePercent);
+    }
+    if (dto.defaultSupplierId !== undefined) {
+      payload.defaultSupplierId = dto.defaultSupplierId || null;
+    }
 
     const ingredient = this.ingredientRepository.create(payload as Partial<Ingredient>);
     const saved = await this.ingredientRepository.save(ingredient);
@@ -361,6 +373,7 @@ export class InventoryService implements OnModuleInit {
             branchId,
             ingredientId: saved.id,
             currentQuantity: initStock,
+            averageCost: costVal,
           }),
         );
       }
@@ -374,12 +387,16 @@ export class InventoryService implements OnModuleInit {
       return ingredients;
     }
     const branchStocks = (await this.stockRepository.find({ where: { branchId } })) || [];
-    const stockMap = new Map(branchStocks.map((s) => [s.ingredientId, Number(s.currentQuantity)]));
-    return ingredients.map((ing) => ({
-      ...ing,
-      branchId,
-      currentStock: stockMap.has(ing.id) ? stockMap.get(ing.id)! : 0,
-    }));
+    const stockMap = new Map(branchStocks.map((s) => [s.ingredientId, s]));
+    return ingredients.map((ing) => {
+      const stk = stockMap.get(ing.id);
+      return {
+        ...ing,
+        branchId,
+        currentStock: stk ? Number(stk.currentQuantity) : 0,
+        averageCost: stk && Number(stk.averageCost) > 0 ? Number(stk.averageCost) : Number(ing.costPerUnit || 0),
+      } as any;
+    });
   }
 
   async updateIngredient(id: string, dto: UpdateIngredientDto): Promise<Ingredient> {
@@ -444,6 +461,7 @@ export class InventoryService implements OnModuleInit {
         branchId,
         ingredientId: id,
         currentQuantity: finalQty,
+        averageCost: Number(ingredient.costPerUnit || 0),
       });
     } else {
       stock.currentQuantity = finalQty;
@@ -457,6 +475,10 @@ export class InventoryService implements OnModuleInit {
     }
 
     if (this.transactionRepository && delta !== 0) {
+      const unitCost =
+        Number(savedStock.averageCost) > 0
+          ? Number(savedStock.averageCost)
+          : Number(ingredient.costPerUnit || 0);
       await this.transactionRepository.save(
         this.transactionRepository.create({
           branchId,
@@ -467,7 +489,11 @@ export class InventoryService implements OnModuleInit {
           changeQuantity: delta,
           changeAmount: delta,
           balanceAfter: finalQty,
+          unitCost,
+          totalValue: Math.round(Math.abs(delta) * unitCost * 100) / 100,
           type: logType,
+          referenceType: InventoryReferenceType.MANUAL,
+          referenceId: null,
           note:
             payload.note ||
             (logType === InventoryTransactionType.MANUAL_ADJUST
@@ -707,6 +733,10 @@ export class InventoryService implements OnModuleInit {
 
       if (this.transactionRepository) {
         try {
+          const unitCost =
+            Number(savedStock.averageCost) > 0
+              ? Number(savedStock.averageCost)
+              : Number(ing?.costPerUnit || 0);
           await this.transactionRepository.save(
             this.transactionRepository.create({
               branchId: dto.branchId || '1',
@@ -717,7 +747,11 @@ export class InventoryService implements OnModuleInit {
               changeQuantity: addQty,
               changeAmount: addQty,
               balanceAfter: Number(savedStock.currentQuantity),
+              unitCost,
+              totalValue: Math.round(Math.abs(addQty) * unitCost * 100) / 100,
               type: InventoryTransactionType.MANUAL_IMPORT,
+              referenceType: InventoryReferenceType.MANUAL,
+              referenceId: null,
               note: dto.note || 'Nhập kho bổ sung nguyên vật liệu',
             }),
           );
@@ -800,6 +834,7 @@ export class InventoryService implements OnModuleInit {
         itemId: string;
         changeQuantity: number;
         balanceAfter: number;
+        unitCost: number;
         note: string;
       }> = [];
 
@@ -845,6 +880,7 @@ export class InventoryService implements OnModuleInit {
               itemId: recipeItem.ingredientId,
               changeQuantity: -totalQuantityNeeded,
               balanceAfter: Number(stock.currentQuantity),
+              unitCost: Number(stock.averageCost || 0),
               note:
                 payload?.note ||
                 `Xuất kho cho Đơn #${orderCode || (orderId ? orderId.split('-')[0] : '')} (${item.quantity}x ${item.productName || item.productId})`,
@@ -903,6 +939,7 @@ export class InventoryService implements OnModuleInit {
               itemId: recipeItem.ingredientId,
               changeQuantity: -totalQuantityNeeded,
               balanceAfter: Number(stock.currentQuantity),
+              unitCost: Number(stock.averageCost || 0),
               note:
                 payload?.note ||
                 `Xuất kho Topping cho Đơn #${orderCode || (orderId ? orderId.split('-')[0] : '')} (${toppingTotalPortions}x ${top.toppingName || toppingId} • ${item.productName || item.productId})`,
@@ -928,6 +965,7 @@ export class InventoryService implements OnModuleInit {
 
         const logEntities = pendingLogs.map((l) => {
           const ing = ingMap.get(l.itemId);
+          const unitCost = l.unitCost > 0 ? l.unitCost : Number(ing?.costPerUnit || 0);
           return this.transactionRepository!.create({
             branchId,
             itemId: l.itemId,
@@ -939,7 +977,11 @@ export class InventoryService implements OnModuleInit {
             changeQuantity: l.changeQuantity,
             changeAmount: l.changeQuantity,
             balanceAfter: l.balanceAfter,
+            unitCost,
+            totalValue: Math.round(Math.abs(l.changeQuantity) * unitCost * 100) / 100,
             type: InventoryTransactionType.ORDER_DEDUCT,
+            referenceType: InventoryReferenceType.ORDER,
+            referenceId: orderId || null,
             note: l.note,
           });
         });
@@ -1036,6 +1078,10 @@ export class InventoryService implements OnModuleInit {
             await this.ingredientRepository.save(ing);
           }
 
+          const restoreUnitCost =
+            Number(savedStock.averageCost) > 0
+              ? Number(savedStock.averageCost)
+              : Number(ing?.costPerUnit || 0);
           restoreLogs.push(
             this.transactionRepository.create({
               branchId,
@@ -1048,7 +1094,11 @@ export class InventoryService implements OnModuleInit {
               changeQuantity: info.qtyToRestore,
               changeAmount: info.qtyToRestore,
               balanceAfter: Number(savedStock.currentQuantity),
+              unitCost: restoreUnitCost,
+              totalValue: Math.round(Math.abs(info.qtyToRestore) * restoreUnitCost * 100) / 100,
               type: InventoryTransactionType.ORDER_RESTORE,
+              referenceType: InventoryReferenceType.ORDER,
+              referenceId: orderId || null,
               note: `Hoàn trả kho do Hủy/Void Đơn #${orderCode || orderId.split('-')[0]}${
                 payload.reason ? ` (${payload.reason})` : ''
               }`,
@@ -1154,6 +1204,10 @@ export class InventoryService implements OnModuleInit {
       }
 
       if (this.transactionRepository) {
+        const adjUnitCost =
+          Number(savedStock.averageCost) > 0
+            ? Number(savedStock.averageCost)
+            : Number(ing?.costPerUnit || 0);
         await this.transactionRepository.save(
           this.transactionRepository.create({
             branchId,
@@ -1166,10 +1220,14 @@ export class InventoryService implements OnModuleInit {
             changeQuantity: -diff,
             changeAmount: -diff,
             balanceAfter: Number(savedStock.currentQuantity),
+            unitCost: adjUnitCost,
+            totalValue: Math.round(Math.abs(diff) * adjUnitCost * 100) / 100,
             type:
               diff > 0
                 ? InventoryTransactionType.ORDER_DEDUCT
                 : InventoryTransactionType.ORDER_RESTORE,
+            referenceType: InventoryReferenceType.ORDER,
+            referenceId: orderId || null,
             note:
               diff > 0
                 ? `Trừ thêm kho do sửa tăng món Đơn #${orderCode || orderId.split('-')[0]}`
