@@ -311,12 +311,13 @@ export class PayrollService implements OnModuleInit {
     }
 
     if (notifyTelegram && anomalies.length > 0 && this.telegramService) {
+      const esc = TelegramLoyaltyService.escapeHtml;
       const preview = anomalies
         .slice(0, 5)
-        .map((a) => `• <b>${a.employeeCode}</b> (${a.employeeName}): ${a.reason}`)
+        .map((a) => `• <b>${esc(a.employeeCode)}</b> (${esc(a.employeeName)}): ${esc(a.reason)}`)
         .join('\n');
       await this.telegramService.sendAdminNotification(
-        `⚠️ <b>CẢNH BÁO CHẤM CÔNG BẤT THƯỜNG</b>\nChi nhánh: <b>CN ${branchId}</b> • Kỳ: <b>${month}/${year}</b>\nSố bản ghi cần xử lý: <b>${anomalies.length}</b>\n${preview}${anomalies.length > 5 ? `\n... và ${anomalies.length - 5} bản ghi khác.` : ''}`,
+        `⚠️ <b>CẢNH BÁO CHẤM CÔNG BẤT THƯỜNG</b>\nChi nhánh: <b>CN ${esc(branchId)}</b> • Kỳ: <b>${month}/${year}</b>\nSố bản ghi cần xử lý: <b>${anomalies.length}</b>\n${preview}${anomalies.length > 5 ? `\n... và ${anomalies.length - 5} bản ghi khác.` : ''}`,
       );
     }
 
@@ -938,8 +939,9 @@ export class PayrollService implements OnModuleInit {
     }
 
     if (this.telegramService) {
+      const esc = TelegramLoyaltyService.escapeHtml;
       await this.telegramService.sendAdminNotification(
-        `🔒 <b>ĐÃ CHỐT BẢNG LƯƠNG (CONFIRMED)</b>\nChi nhánh: <b>CN ${saved.branchId}</b> • Kỳ: <b>${saved.month}/${saved.year}</b>\nSố nhân sự: <b>${saved.employeeCount} NV</b>\nTổng thực lãnh: <b>${Math.round(Number(saved.totalNet || 0)).toLocaleString('vi-VN')} đ</b>\nNgười chốt: ${saved.confirmedBy}`,
+        `🔒 <b>ĐÃ CHỐT BẢNG LƯƠNG (CONFIRMED)</b>\nChi nhánh: <b>CN ${esc(saved.branchId)}</b> • Kỳ: <b>${saved.month}/${saved.year}</b>\nSố nhân sự: <b>${saved.employeeCount} NV</b>\nTổng thực lãnh: <b>${Math.round(Number(saved.totalNet || 0)).toLocaleString('vi-VN')} đ</b>\nNgười chốt: ${esc(saved.confirmedBy)}`,
       );
     }
 
@@ -1062,8 +1064,9 @@ export class PayrollService implements OnModuleInit {
     });
 
     if (result.newlyPaid && this.telegramService) {
+      const esc = TelegramLoyaltyService.escapeHtml;
       await this.telegramService.sendAdminNotification(
-        `💸 <b>ĐÃ CHI TRẢ LƯƠNG (PAID)</b>\nChi nhánh: <b>CN ${result.period.branchId}</b> • Kỳ: <b>${result.period.month}/${result.period.year}</b>\nSố nhân sự: <b>${result.period.employeeCount} NV</b>\nTổng chi quỹ công ty: <b>${Math.round(Number(result.period.totalNet || 0)).toLocaleString('vi-VN')} đ</b>\nNgười chi: ${result.period.paidBy}`,
+        `💸 <b>ĐÃ CHI TRẢ LƯƠNG (PAID)</b>\nChi nhánh: <b>CN ${esc(result.period.branchId)}</b> • Kỳ: <b>${result.period.month}/${result.period.year}</b>\nSố nhân sự: <b>${result.period.employeeCount} NV</b>\nTổng chi quỹ công ty: <b>${Math.round(Number(result.period.totalNet || 0)).toLocaleString('vi-VN')} đ</b>\nNgười chi: ${esc(result.period.paidBy)}`,
       );
     }
 
