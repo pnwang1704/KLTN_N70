@@ -279,7 +279,12 @@ export class OrderController {
     @Query('to') to?: string,
   ) {
     const branchId = queryBranchId || req.user?.branchId || '1';
-    const cashierId = queryCashierId !== undefined ? queryCashierId : (req.user?.sub || req.user?.id);
+    const cashierId =
+      queryCashierId !== undefined
+        ? queryCashierId || undefined
+        : req.user?.role === 'CASHIER'
+          ? req.user?.sub || req.user?.id
+          : undefined;
     const startDate = fromDate || from;
     const endDate = toDate || to;
     return this.orderClient.send('get_expenses', {

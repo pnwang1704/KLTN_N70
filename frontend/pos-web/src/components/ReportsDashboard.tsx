@@ -487,6 +487,115 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
           </div>
         </div>
 
+        {/* ROW 1.5: BÁO CÁO P&L (LÃI/LỖ) VS. DÒNG TIỀN THỰC CHI (CASHFLOW) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* P&L Card */}
+          <div className="bg-white rounded-2xl border border-emerald-200 p-5 shadow-2xs space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-black text-zinc-900">
+                  Báo cáo Lãi/Lỗ (P&amp;L — Kế toán dồn tích)
+                </h3>
+                <p className="text-[11px] text-zinc-500">
+                  Lợi nhuận ròng = Lợi nhuận gộp − Thất thoát kho − OPEX (tách bạch chi nhập PO để không trùng COGS)
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full text-xs font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
+                Biên ròng: {overview.netMarginPercent ?? overview.grossMarginPercent ?? 0}%
+              </span>
+            </div>
+            <div className="space-y-1.5 text-xs">
+              <div className="flex justify-between py-1 border-b border-zinc-100">
+                <span className="text-zinc-600">Doanh thu thuần</span>
+                <span className="font-bold text-zinc-900">{formatCurrency(overview.netRevenue || 0)}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-zinc-100">
+                <span className="text-zinc-600">− Giá vốn hàng bán (COGS)</span>
+                <span className="font-bold text-amber-700">−{formatCurrency(overview.estimatedCogs || 0)}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-zinc-100">
+                <span className="text-zinc-600">
+                  − Thất thoát kho (Hủy: {formatCurrency(overview.wastageLoss || 0)} • Chuyển kho: {formatCurrency(overview.transferLoss || 0)} • Kiểm kê có dấu: {formatCurrency(overview.stocktakeLoss || 0)})
+                </span>
+                <span className="font-bold text-rose-600">
+                  {Number(overview.inventoryLoss || 0) >= 0
+                    ? `−${formatCurrency(overview.inventoryLoss || 0)}`
+                    : `+${formatCurrency(Math.abs(Number(overview.inventoryLoss || 0)))}`}
+                </span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-zinc-100">
+                <span className="text-zinc-600">
+                  − Chi phí vận hành OPEX (Lương: {formatCurrency(overview.payrollExpense || 0)} • Chi quầy: {formatCurrency(overview.shiftCashExpense || 0)})
+                </span>
+                <span className="font-bold text-zinc-800">−{formatCurrency(overview.opex || 0)}</span>
+              </div>
+              <div className="flex justify-between pt-2 text-sm">
+                <span className="font-black text-zinc-900">= Lợi nhuận ròng (Net Profit)</span>
+                <span
+                  className={cn(
+                    'font-black',
+                    Number(overview.netProfit ?? overview.grossProfit ?? 0) >= 0
+                      ? 'text-emerald-600'
+                      : 'text-red-600',
+                  )}
+                >
+                  {formatCurrency(overview.netProfit ?? overview.grossProfit ?? 0)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Cashflow Card */}
+          <div className="bg-white rounded-2xl border border-blue-200 p-5 shadow-2xs space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-black text-zinc-900">
+                  Báo cáo Dòng tiền (Cashflow — Thực thu / Thực chi)
+                </h3>
+                <p className="text-[11px] text-zinc-500">
+                  Phản ánh tiền thực ra/vào bao gồm chi nhập hàng NCC (<code>INVENTORY_PURCHASE</code>), không tính COGS
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                Quỹ &amp; Két
+              </span>
+            </div>
+            <div className="space-y-1.5 text-xs">
+              <div className="flex justify-between py-1 border-b border-zinc-100">
+                <span className="text-zinc-600">+ Tiền thu bán hàng (Cash In)</span>
+                <span className="font-bold text-blue-700">+{formatCurrency(overview.netRevenue || 0)}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-zinc-100">
+                <span className="text-zinc-600">− Thực chi nhập hàng NCC (PO / Quỹ công ty)</span>
+                <span className="font-bold text-teal-700">
+                  −{formatCurrency(overview.inventoryPurchaseExpense || 0)}
+                </span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-zinc-100">
+                <span className="text-zinc-600">− Thực chi lương nhân viên (Quỹ công ty)</span>
+                <span className="font-bold text-zinc-800">−{formatCurrency(overview.payrollExpense || 0)}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-zinc-100">
+                <span className="text-zinc-600">− Thực chi tiền mặt tại quầy (Két ca)</span>
+                <span className="font-bold text-zinc-800">−{formatCurrency(overview.shiftCashExpense || 0)}</span>
+              </div>
+              <div className="flex justify-between pt-2 text-sm">
+                <span className="font-black text-zinc-900">= Dòng tiền ròng (Net Cashflow)</span>
+                <span
+                  className={cn(
+                    'font-black',
+                    Number(overview.netCashflow ?? overview.netRevenue ?? 0) >= 0
+                      ? 'text-blue-700'
+                      : 'text-red-600',
+                  )}
+                >
+                  {formatCurrency(overview.netCashflow ?? overview.netRevenue ?? 0)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
         {/* ROW 2: REVENUE & PROFIT TREND + PAYMENT METHODS */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Revenue & Profit Chart */}

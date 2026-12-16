@@ -226,12 +226,63 @@ export class ReportingService {
     return Math.round(Number(order?.finalAmount ?? order?.totalAmount ?? 0));
   }
 
-  // 1. GET /reports/overview
+  private async fetchExpensesForQuery(query: ReportFilterQuery): Promise<any[]> {
+    const { fromIso, toIso } = this.normalizeDateRange(query);
+    const branchId = query.branchId && query.branchId !== 'ALL' ? String(query.branchId) : 'ALL';
+    const res = await firstValueFrom(
+      this.orderClient
+        .send('get_expenses', { branchId, fromDate: fromIso, toDate: toIso })
+        .pipe(
+          timeout(6000),
+          catchError((err) => {
+            this.logger.warn(`Failed fetching expenses: ${err?.message}`);
+            return of([]);
+          }),
+        ),
+    );
+    return Array.isArray(res) ? res : [];
+  }
+
+  private async fetchInventoryLossForQuery(query: ReportFilterQuery): Promise<{
+    wastageLoss: number;
+    transferLoss: number;
+    stocktakeLoss: number;
+    totalInventoryLoss: number;
+  }> {
+    const { fromIso, toIso } = this.normalizeDateRange(query);
+    const branchId = query.branchId && query.branchId !== 'ALL' ? String(query.branchId) : 'ALL';
+    const res = await firstValueFrom(
+      this.inventoryClient
+        .send('get_inventory_loss_summary', { branchId, fromDate: fromIso, toDate: toIso })
+        .pipe(
+          timeout(6000),
+          catchError((err) => {
+            this.logger.warn(`Failed fetching inventory loss summary: ${err?.message}`);
+            return of({
+              wastageLoss: 0,
+              transferLoss: 0,
+              stocktakeLoss: 0,
+              totalInventoryLoss: 0,
+            });
+          }),
+        ),
+    );
+    return {
+      wastageLoss: Math.round(Number(res?.wastageLoss || 0)),
+      transferLoss: Math.round(Number(res?.transferLoss || 0)),
+      stocktakeLoss: Math.round(Number(res?.stocktakeLoss || 0)),
+      totalInventoryLoss: Math.round(Number(res?.totalInventoryLoss || 0)),
+    };
+  }
+
+  // 1. GET /reports/overview (Tách bạch hoàn toàn Báo cáo P&L và Báo cáo Dòng tiền Cashflow)
   async getOverview(query: ReportFilterQuery) {
     const { startKey, endKey } = this.normalizeDateRange(query);
-    const [orders, recipeCostMap] = await Promise.all([
+    const [orders, recipeCostMap, expenses, inventoryLossSummary] = await Promise.all([
       this.fetchOrdersForQuery(query),
       this.buildRecipeCostMap(),
+      this.fetchExpensesForQuery(query),
+      this.fetchInventoryLossForQuery(query),
     ]);
 
     const paidOrders = orders.filter((o) => this.isPaidOrder(o));
@@ -255,6 +306,36 @@ export class ReportingService {
     const grossProfit = netRevenue - estimatedCogs;
     const grossMarginPercent =
       netRevenue > 0 ? Number(((grossProfit / netRevenue) * 100).toFixed(1)) : 0;
+
+    // Phân loại chi phí: tách riêng INVENTORY_PURCHASE khỏi OPEX để TUYỆT ĐỐI KHÔNG trừ trùng với COGS trên P&L
+    let inventoryPurchaseExpense = 0;
+    let payrollExpense = 0;
+    let shiftCashExpense = 0;
+
+    for (const exp of expenses) {
+      const amt = Math.round(Number(exp?.amount || 0));
+      const cat = String(exp?.category || 'SHIFT_CASH').toUpperCase();
+      if (cat === 'INVENTORY_PURCHASE') {
+        inventoryPurchaseExpense += amt;
+      } else if (cat === 'PAYROLL') {
+        payrollExpense += amt;
+      } else {
+        shiftCashExpense += amt;
+      }
+    }
+
+    const opex = payrollExpense + shiftCashExpense;
+    const inventoryLoss = inventoryLossSummary.totalInventoryLoss;
+
+    // P&L (Lãi/Lỗ): Lợi nhuận ròng = Lợi nhuận gộp - Thất thoát kho (WASTAGE + TRANSFER_LOSS + STOCKTAKE_ADJUST có dấu) - OPEX
+    // TUYỆT ĐỐI KHÔNG trừ inventoryPurchaseExpense vào P&L!
+    const netProfit = grossProfit - inventoryLoss - opex;
+    const netMarginPercent =
+      netRevenue > 0 ? Number(((netProfit / netRevenue) * 100).toFixed(1)) : 0;
+
+    // Cashflow (Dòng tiền): Tính thực chi INVENTORY_PURCHASE + OPEX, KHÔNG tính COGS
+    const totalCashOut = inventoryPurchaseExpense + opex;
+    const netCashflow = netRevenue - totalCashOut;
 
     const voidedCount = voidOrCancelOrders.length;
     const voidedAmount = voidOrCancelOrders.reduce(
@@ -291,6 +372,43 @@ export class ReportingService {
       estimatedCogs,
       grossProfit,
       grossMarginPercent,
+      // P&L breakdown (không bao gồm INVENTORY_PURCHASE)
+      inventoryLoss,
+      wastageLoss: inventoryLossSummary.wastageLoss,
+      transferLoss: inventoryLossSummary.transferLoss,
+      stocktakeLoss: inventoryLossSummary.stocktakeLoss,
+      opex,
+      payrollExpense,
+      shiftCashExpense,
+      netProfit,
+      netMarginPercent,
+      // Cashflow breakdown (bao gồm INVENTORY_PURCHASE, không tính COGS)
+      inventoryPurchaseExpense,
+      totalCashOut,
+      netCashflow,
+      pnl: {
+        netRevenue,
+        cogs: estimatedCogs,
+        grossProfit,
+        grossMarginPercent,
+        inventoryLoss,
+        wastageLoss: inventoryLossSummary.wastageLoss,
+        transferLoss: inventoryLossSummary.transferLoss,
+        stocktakeLoss: inventoryLossSummary.stocktakeLoss,
+        opex,
+        payrollExpense,
+        shiftCashExpense,
+        netProfit,
+        netMarginPercent,
+      },
+      cashflow: {
+        cashIn: netRevenue,
+        inventoryPurchaseOut: inventoryPurchaseExpense,
+        payrollOut: payrollExpense,
+        shiftCashOut: shiftCashExpense,
+        totalCashOut,
+        netCashflow,
+      },
       voidedCount,
       voidedAmount,
       cancelledCount,

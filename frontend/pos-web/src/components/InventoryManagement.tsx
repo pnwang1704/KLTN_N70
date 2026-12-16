@@ -17,33 +17,77 @@ import {
   Search,
   Sparkles,
   TrendingUp,
+  ClipboardCheck,
+  Flame,
+  Settings,
+  Truck,
+  ArrowLeftRight,
+  Building2,
 } from 'lucide-react';
 import { io } from 'socket.io-client';
 import api from '../lib/axios';
 import { cn, formatCurrency, formatDateTimeFull } from '../lib/utils';
 import { mockProducts } from '../data/mockData';
 import { SuccessModal, ErrorModal, WarningModal, ConfirmModal } from './ui/Modals';
+import { StocktakeTab, WastageTab, InventorySettingsTab } from './StocktakeWastagePanel';
+import { SuppliersTab, PurchaseOrdersTab, StockTransfersTab } from './ProcurementTransferPanel';
 
 interface RecipeItemRow {
   ingredientId: string;
   quantity: number;
 }
 
-export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'STOCKS' | 'RECIPES' | 'TRANSACTIONS' | 'FORECAST'>('STOCKS');
+type MainInventoryTab =
+  | 'STOCKS_BOM'
+  | 'PROCUREMENT'
+  | 'TRANSFERS'
+  | 'AUDIT'
+  | 'LEDGER_SETTINGS'
+  | 'FORECAST';
+
+export const InventoryManagement: React.FC<{
+  branchId: string;
+  user?: any;
+  branches?: Array<{ id: string; code?: string; name: string }>;
+}> = ({ branchId, user, branches = [] }) => {
+  const [activeMainTab, setActiveMainTab] = useState<MainInventoryTab>('STOCKS_BOM');
+  const [activeSubTab, setActiveSubTab] = useState<
+    | 'STOCKS'
+    | 'RECIPES'
+    | 'PO'
+    | 'SUPPLIERS'
+    | 'TRANSFERS'
+    | 'STOCKTAKE'
+    | 'WASTAGE'
+    | 'TRANSACTIONS'
+    | 'SETTINGS'
+    | 'FORECAST'
+  >('STOCKS');
   const [ingredients, setIngredients] = useState<any[]>([]);
   const [stocks, setStocks] = useState<any[]>([]);
   const [lowStocks, setLowStocks] = useState<any[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [recipes, setRecipes] = useState<any[]>([]);
+  const [suppliers, setSuppliers] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>(mockProducts);
   const [toppings, setToppings] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Tab 4 (AI Dự báo Nhập kho) State
+  // Tab AI Dự báo Nhập kho State
   const [forecastData, setForecastData] = useState<any | null>(null);
   const [isLoadingForecast, setIsLoadingForecast] = useState(false);
+  const [isCreatingPoFromForecast, setIsCreatingPoFromForecast] = useState(false);
   const [forecastError, setForecastError] = useState<string | null>(null);
+
+  const handleSelectMainTab = (main: MainInventoryTab) => {
+    setActiveMainTab(main);
+    if (main === 'STOCKS_BOM') setActiveSubTab('STOCKS');
+    else if (main === 'PROCUREMENT') setActiveSubTab('PO');
+    else if (main === 'TRANSFERS') setActiveSubTab('TRANSFERS');
+    else if (main === 'AUDIT') setActiveSubTab('STOCKTAKE');
+    else if (main === 'LEDGER_SETTINGS') setActiveSubTab('TRANSACTIONS');
+    else if (main === 'FORECAST') setActiveSubTab('FORECAST');
+  };
 
   // Tab 2 (Thiết lập Công thức / BOM) State
   const [bomTargetType, setBomTargetType] = useState<'PRODUCT' | 'TOPPING'>('PRODUCT');
@@ -74,12 +118,16 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
     currentStock: '5000',
     minStockThreshold: '500',
     costPerUnit: '100',
+    purchaseUnit: '',
+    conversionFactor: '1',
+    allowedVariancePercent: '',
+    defaultSupplierId: '',
   });
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [ingRes, stockRes, lowStockRes, txRes, recRes, prodRes, topRes] =
+      const [ingRes, stockRes, lowStockRes, txRes, recRes, prodRes, topRes, supRes] =
         await Promise.allSettled([
           api.get(`/inventory/ingredients?branchId=${branchId}`),
           api.get(`/inventory/stocks/${branchId}`),
@@ -88,6 +136,7 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
           api.get('/inventory/recipes'),
           api.get('/products'),
           api.get('/toppings?includeInactive=true'),
+          api.get('/inventory/suppliers'),
         ]);
 
       if (ingRes.status === 'fulfilled') {
@@ -104,6 +153,9 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
       }
       if (recRes.status === 'fulfilled') {
         setRecipes(Array.isArray(recRes.value.data) ? recRes.value.data : []);
+      }
+      if (supRes.status === 'fulfilled') {
+        setSuppliers(Array.isArray(supRes.value.data) ? supRes.value.data : []);
       }
       if (prodRes.status === 'fulfilled' && Array.isArray(prodRes.value.data) && prodRes.value.data.length > 0) {
         setProducts(prodRes.value.data);
@@ -273,6 +325,13 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
         minStock: parseFloat(addIngredientForm.minStockThreshold) || 0,
         minStockThreshold: parseFloat(addIngredientForm.minStockThreshold) || 0,
         costPerUnit: parseFloat(addIngredientForm.costPerUnit) || 0,
+        purchaseUnit: addIngredientForm.purchaseUnit.trim() || null,
+        conversionFactor: Math.max(0.0001, parseFloat(addIngredientForm.conversionFactor) || 1),
+        allowedVariancePercent:
+          addIngredientForm.allowedVariancePercent.trim() !== ''
+            ? parseFloat(addIngredientForm.allowedVariancePercent)
+            : null,
+        defaultSupplierId: addIngredientForm.defaultSupplierId || null,
       });
       setShowAddIngredientModal(false);
       setAddIngredientForm({
@@ -281,6 +340,10 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
         currentStock: '5000',
         minStockThreshold: '500',
         costPerUnit: '100',
+        purchaseUnit: '',
+        conversionFactor: '1',
+        allowedVariancePercent: '',
+        defaultSupplierId: '',
       });
       fetchData();
       setSuccessModal({
@@ -398,6 +461,7 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
         ? Number(stock.currentQuantity ?? 0)
         : Number(ingredient.currentStock ?? 0);
     const minVal = Number(ingredient.minStock || ingredient.minStockThreshold || 0);
+    const branchWac = Number(stock?.averageCost || ingredient.averageCost || ingredient.costPerUnit || 0);
     return {
       id: ingredient.id,
       name: ingredient.name,
@@ -405,6 +469,13 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
       quantity: currentQty,
       minThreshold: minVal,
       costPerUnit: Number(ingredient.costPerUnit || 0),
+      averageCost: branchWac,
+      purchaseUnit: ingredient.purchaseUnit || null,
+      conversionFactor: Number(ingredient.conversionFactor || 1),
+      allowedVariancePercent:
+        ingredient.allowedVariancePercent !== null && ingredient.allowedVariancePercent !== undefined
+          ? Number(ingredient.allowedVariancePercent)
+          : null,
     };
   });
 
@@ -545,63 +616,194 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
         </div>
       </div>
 
-      {/* 3 Sub-Tabs Switcher */}
-      <div className="bg-white p-2 rounded-2xl border border-zinc-200 shadow-xs mb-5 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('STOCKS')}
-          className={cn(
-            'px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer',
-            activeSubTab === 'STOCKS'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200',
-          )}
-        >
-          <Warehouse size={16} />
-          <span>1. Tồn kho Nguyên liệu ({inventoryData.length})</span>
-        </button>
+      {/* 6 Main Tabs Switcher + Sub-tab Strip */}
+      <div className="bg-white p-2.5 rounded-2xl border border-zinc-200 shadow-xs mb-5 space-y-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleSelectMainTab('STOCKS_BOM')}
+            className={cn(
+              'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer',
+              activeMainTab === 'STOCKS_BOM'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200',
+            )}
+          >
+            <Warehouse size={15} />
+            <span>1. Tồn kho & Công thức</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('RECIPES')}
-          className={cn(
-            'px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer',
-            activeSubTab === 'RECIPES'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200',
-          )}
-        >
-          <Scale size={16} />
-          <span>2. Thiết lập Công thức (Định lượng món)</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => handleSelectMainTab('PROCUREMENT')}
+            className={cn(
+              'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer',
+              activeMainTab === 'PROCUREMENT'
+                ? 'bg-teal-600 text-white shadow-xs'
+                : 'bg-teal-50 text-teal-700 border border-teal-200 hover:bg-teal-100',
+            )}
+          >
+            <Truck size={15} />
+            <span>2. Nhập hàng (NCC & PO)</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('TRANSACTIONS')}
-          className={cn(
-            'px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer',
-            activeSubTab === 'TRANSACTIONS'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200',
-          )}
-        >
-          <History size={16} />
-          <span>3. Lịch sử Xuất - Nhập kho ({transactions.length})</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => handleSelectMainTab('TRANSFERS')}
+            className={cn(
+              'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer',
+              activeMainTab === 'TRANSFERS'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100',
+            )}
+          >
+            <ArrowLeftRight size={15} />
+            <span>3. Chuyển kho</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('FORECAST')}
-          className={cn(
-            'px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer',
-            activeSubTab === 'FORECAST'
-              ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-xs'
-              : 'bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100',
-          )}
-        >
-          <Sparkles size={16} />
-          <span>4. AI Dự báo Nhập kho (7 ngày)</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => handleSelectMainTab('AUDIT')}
+            className={cn(
+              'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer',
+              activeMainTab === 'AUDIT'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100',
+            )}
+          >
+            <ClipboardCheck size={15} />
+            <span>4. Kiểm kê & Xuất hủy</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectMainTab('LEDGER_SETTINGS')}
+            className={cn(
+              'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer',
+              activeMainTab === 'LEDGER_SETTINGS'
+                ? 'bg-zinc-800 text-white shadow-xs'
+                : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200',
+            )}
+          >
+            <History size={15} />
+            <span>5. Sổ cái & Chính sách</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectMainTab('FORECAST')}
+            className={cn(
+              'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer',
+              activeMainTab === 'FORECAST'
+                ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-xs'
+                : 'bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100',
+            )}
+          >
+            <Sparkles size={15} />
+            <span>6. AI Dự báo</span>
+          </button>
+        </div>
+
+        {/* Sub-tab Strip */}
+        {activeMainTab === 'STOCKS_BOM' && (
+          <div className="flex items-center gap-2 pt-2 border-t border-zinc-100">
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('STOCKS')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer',
+                activeSubTab === 'STOCKS' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'text-zinc-500 hover:bg-zinc-100',
+              )}
+            >
+              <Warehouse size={13} /> Tồn kho nguyên liệu ({inventoryData.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('RECIPES')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer',
+                activeSubTab === 'RECIPES' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'text-zinc-500 hover:bg-zinc-100',
+              )}
+            >
+              <Scale size={13} /> Thiết lập Công thức (BOM)
+            </button>
+          </div>
+        )}
+
+        {activeMainTab === 'PROCUREMENT' && (
+          <div className="flex items-center gap-2 pt-2 border-t border-zinc-100">
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('PO')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer',
+                activeSubTab === 'PO' ? 'bg-teal-50 text-teal-700 border border-teal-200' : 'text-zinc-500 hover:bg-zinc-100',
+              )}
+            >
+              <Truck size={13} /> Đơn nhập hàng (PO & Nhận hàng WAC)
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('SUPPLIERS')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer',
+                activeSubTab === 'SUPPLIERS' ? 'bg-teal-50 text-teal-700 border border-teal-200' : 'text-zinc-500 hover:bg-zinc-100',
+              )}
+            >
+              <Building2 size={13} /> Nhà cung cấp ({suppliers.length})
+            </button>
+          </div>
+        )}
+
+        {activeMainTab === 'AUDIT' && (
+          <div className="flex items-center gap-2 pt-2 border-t border-zinc-100">
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('STOCKTAKE')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer',
+                activeSubTab === 'STOCKTAKE' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'text-zinc-500 hover:bg-zinc-100',
+              )}
+            >
+              <ClipboardCheck size={13} /> Kiểm kê kho (chống trừ đúp countedAt)
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('WASTAGE')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer',
+                activeSubTab === 'WASTAGE' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'text-zinc-500 hover:bg-zinc-100',
+              )}
+            >
+              <Flame size={13} /> Xuất hủy / Hao hụt
+            </button>
+          </div>
+        )}
+
+        {activeMainTab === 'LEDGER_SETTINGS' && (
+          <div className="flex items-center gap-2 pt-2 border-t border-zinc-100">
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('TRANSACTIONS')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer',
+                activeSubTab === 'TRANSACTIONS' ? 'bg-zinc-900 text-white' : 'text-zinc-500 hover:bg-zinc-100',
+              )}
+            >
+              <History size={13} /> Sổ cái Xuất - Nhập kho ({transactions.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('SETTINGS')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer',
+                activeSubTab === 'SETTINGS' ? 'bg-zinc-900 text-white' : 'text-zinc-500 hover:bg-zinc-100',
+              )}
+            >
+              <Settings size={13} /> Chính sách kho (Động)
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ===================================================================== */}
@@ -616,7 +818,7 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
                 <th className="px-6 py-4">Tồn kho hiện tại</th>
                 <th className="px-6 py-4">Đơn vị</th>
                 <th className="px-6 py-4">Mức cảnh báo tối thiểu</th>
-                <th className="px-6 py-4">Giá vốn / Đơn vị</th>
+                <th className="px-6 py-4">Giá vốn WAC / ĐV</th>
                 <th className="px-6 py-4">Trạng thái</th>
                 <th className="px-6 py-4 text-right">Thao tác</th>
               </tr>
@@ -640,7 +842,23 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
                   const isLow = Number(item.quantity) <= Number(item.minThreshold);
                   return (
                     <tr key={item.id} className="hover:bg-zinc-50 transition-colors">
-                      <td className="px-6 py-4 font-bold text-zinc-800">{item.name}</td>
+                      <td className="px-6 py-4">
+                        <div className="font-bold text-zinc-800">{item.name}</div>
+                        {(item.purchaseUnit || item.allowedVariancePercent !== null) && (
+                          <div className="text-[11px] text-zinc-400 mt-0.5 flex flex-wrap gap-2">
+                            {item.purchaseUnit && (
+                              <span>
+                                ĐV mua: 1 {item.purchaseUnit} = {item.conversionFactor.toLocaleString('vi-VN')} {item.unit}
+                              </span>
+                            )}
+                            {item.allowedVariancePercent !== null && (
+                              <span className="text-amber-700 font-semibold">
+                                Ngưỡng lệch: ±{item.allowedVariancePercent}%
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
                       <td
                         className={cn(
                           'px-6 py-4 font-black text-base',
@@ -658,7 +876,8 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
                         {item.minThreshold.toLocaleString('vi-VN')}
                       </td>
                       <td className="px-6 py-4 text-zinc-700 font-semibold text-xs">
-                        {formatCurrency(item.costPerUnit)} / {item.unit}
+                        <div>{formatCurrency(item.averageCost)} / {item.unit}</div>
+                        <div className="text-[10px] text-zinc-400 font-normal">WAC chi nhánh</div>
                       </td>
                       <td className="px-6 py-4">
                         {isOut ? (
@@ -1040,66 +1259,89 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
           <table className="w-full text-left text-sm">
             <thead className="bg-zinc-100 text-zinc-600 font-semibold border-b border-zinc-200 text-xs uppercase">
               <tr>
-                <th className="px-5 py-3.5">Thời gian</th>
-                <th className="px-5 py-3.5">Loại biến động</th>
-                <th className="px-5 py-3.5">Nguyên vật liệu</th>
-                <th className="px-5 py-3.5">Số lượng thay đổi</th>
-                <th className="px-5 py-3.5">Tồn kho sau GD</th>
-                <th className="px-5 py-3.5">Ghi chú / Đơn hàng liên quan</th>
+                <th className="px-4 py-3.5">Thời gian</th>
+                <th className="px-4 py-3.5">Loại biến động</th>
+                <th className="px-4 py-3.5">Nguyên vật liệu</th>
+                <th className="px-4 py-3.5 text-right">Số lượng</th>
+                <th className="px-4 py-3.5 text-right">Đơn giá / Giá trị</th>
+                <th className="px-4 py-3.5 text-right">Tồn sau GD</th>
+                <th className="px-4 py-3.5">Ghi chú / Chứng từ</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-200">
               {transactions.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="text-center py-12 text-zinc-400 text-xs">
+                  <td colSpan={7} className="text-center py-12 text-zinc-400 text-xs">
                     Chưa có lịch sử xuất - nhập kho nào được ghi nhận
                   </td>
                 </tr>
               ) : (
                 transactions.map((tx: any) => {
                   const change = Number(tx.changeQuantity ?? tx.changeAmount ?? 0);
-                  const isDeduct = tx.type === 'ORDER_DEDUCT' || change < 0;
-                  const isRestore = tx.type === 'ORDER_RESTORE';
+                  const txType = String(tx.type || '');
+                  const badgeMap: Record<string, { label: string; cls: string; down?: boolean }> = {
+                    ORDER_DEDUCT: { label: 'Xuất bán (ORDER)', cls: 'bg-amber-50 text-amber-800 border-amber-200', down: true },
+                    ORDER_RESTORE: { label: 'Hoàn kho (ORDER)', cls: 'bg-purple-50 text-purple-800 border-purple-200' },
+                    MANUAL_IMPORT: { label: 'Nhập kho (MANUAL)', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+                    MANUAL_ADJUST: { label: 'Điều chỉnh tay', cls: 'bg-blue-50 text-blue-800 border-blue-200', down: change < 0 },
+                    STOCKTAKE_ADJUST: { label: 'Cân bằng kiểm kê', cls: 'bg-indigo-50 text-indigo-800 border-indigo-200', down: change < 0 },
+                    WASTAGE: { label: 'Xuất hủy (WASTAGE)', cls: 'bg-rose-50 text-rose-800 border-rose-200', down: true },
+                    PO_RECEIPT: { label: 'Nhập PO (NCC)', cls: 'bg-teal-50 text-teal-800 border-teal-200' },
+                    TRANSFER_OUT: { label: 'Xuất chuyển kho', cls: 'bg-orange-50 text-orange-800 border-orange-200', down: true },
+                    TRANSFER_IN: { label: 'Nhận chuyển kho', cls: 'bg-cyan-50 text-cyan-800 border-cyan-200' },
+                    TRANSFER_LOSS: { label: 'Hao hụt chuyển kho', cls: 'bg-red-50 text-red-700 border-red-200', down: true },
+                  };
+                  const badge = badgeMap[txType] || {
+                    label: txType || 'Biến động kho',
+                    cls: change < 0 ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-emerald-50 text-emerald-800 border-emerald-200',
+                    down: change < 0,
+                  };
 
                   return (
                     <tr key={tx.id} className="hover:bg-zinc-50 transition-colors">
-                      <td className="px-5 py-3.5 text-xs text-zinc-600 whitespace-nowrap">
+                      <td className="px-4 py-3.5 text-xs text-zinc-600 whitespace-nowrap">
                         {formatDateTimeFull(tx.createdAt)}
                       </td>
-                      <td className="px-5 py-3.5">
-                        {isDeduct ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                            <ArrowDownRight size={13} className="text-amber-600" />
-                            Xuất bán (ORDER_DEDUCT)
-                          </span>
-                        ) : isRestore ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-purple-50 text-purple-800 border border-purple-200">
-                            <ArrowUpRight size={13} className="text-purple-600" />
-                            Hoàn kho (ORDER_RESTORE)
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            <ArrowUpRight size={13} className="text-emerald-600" />
-                            Nhập kho (MANUAL_IMPORT)
-                          </span>
+                      <td className="px-4 py-3.5">
+                        <span className={cn('inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold border', badge.cls)}>
+                          {badge.down ? <ArrowDownRight size={13} /> : <ArrowUpRight size={13} />}
+                          {badge.label}
+                        </span>
+                        {tx.reasonCode && (
+                          <div className="text-[10px] font-bold text-zinc-500 mt-0.5">
+                            Lý do: {tx.reasonCode}
+                          </div>
                         )}
                       </td>
-                      <td className="px-5 py-3.5 font-bold text-zinc-800 text-xs">
+                      <td className="px-4 py-3.5 font-bold text-zinc-800 text-xs">
                         {tx.itemName || getIngById(tx.itemId)?.name || tx.itemId}
                       </td>
                       <td
                         className={cn(
-                          'px-5 py-3.5 font-black text-sm',
+                          'px-4 py-3.5 font-black text-sm text-right whitespace-nowrap',
                           change < 0 ? 'text-red-600' : 'text-emerald-600',
                         )}
                       >
                         {change > 0 ? `+${change}` : change} {tx.unit}
                       </td>
-                      <td className="px-5 py-3.5 font-bold text-zinc-700 text-xs">
+                      <td className="px-4 py-3.5 text-right text-xs whitespace-nowrap">
+                        <div className="font-bold text-zinc-800">
+                          {formatCurrency(Number(tx.totalValue || 0))}
+                        </div>
+                        <div className="text-[10px] text-zinc-400">
+                          @ {formatCurrency(Number(tx.unitCost || 0))}/{tx.unit}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 font-bold text-zinc-700 text-xs text-right whitespace-nowrap">
                         {Number(tx.balanceAfter || 0).toLocaleString('vi-VN')} {tx.unit}
                       </td>
-                      <td className="px-5 py-3.5 text-xs text-zinc-600">
-                        {tx.note}
+                      <td className="px-4 py-3.5 text-xs text-zinc-600">
+                        <div>{tx.note}</div>
+                        {tx.referenceType && (
+                          <div className="text-[10px] text-zinc-400 mt-0.5">
+                            Ref: {tx.referenceType}{tx.referenceId ? ` • ${String(tx.referenceId).slice(0, 14)}` : ''}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -1140,15 +1382,62 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled={isLoadingForecast}
-                onClick={() => fetchAiForecast(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50"
-              >
-                <RotateCw size={14} className={cn(isLoadingForecast && 'animate-spin')} />
-                <span>{isLoadingForecast ? 'Đang phân tích...' : 'Phân tích lại'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {Array.isArray(forecastData?.items) &&
+                  forecastData.items.some((i: any) => Number(i.suggestedRestock || 0) > 0) && (
+                    <button
+                      type="button"
+                      disabled={isCreatingPoFromForecast}
+                      onClick={async () => {
+                        const suggestedItems = (forecastData?.items || [])
+                          .filter((i: any) => Number(i.suggestedRestock || 0) > 0)
+                          .map((i: any) => ({
+                            ingredientId: i.ingredientId,
+                            suggestedBaseQty: Number(i.suggestedRestock),
+                          }));
+                        if (suggestedItems.length === 0) return;
+                        setIsCreatingPoFromForecast(true);
+                        try {
+                          const res = await api.post('/inventory/purchase-orders/from-forecast', {
+                            branchId: branchId && branchId !== 'ALL' ? branchId : '1',
+                            items: suggestedItems,
+                          });
+                          const count = res.data?.createdCount || 1;
+                          setSuccessModal({
+                            title: 'Tạo PO nháp 1-chạm thành công',
+                            message: `Đã tự động gom nhóm theo Nhà cung cấp và quy đổi đơn vị mua thành ${count} Đơn nhập hàng (DRAFT).`,
+                            subMessage: 'Đang chuyển sang tab Nhập hàng (NCC & PO) để bạn kiểm tra và xác nhận đặt hàng.',
+                          });
+                          setActiveMainTab('PROCUREMENT');
+                          setActiveSubTab('PO');
+                        } catch (err: any) {
+                          setErrorModal({
+                            title: 'Lỗi tạo PO từ AI Dự báo',
+                            error: err?.response?.data?.message || 'Không thể tạo PO nháp từ dự báo.',
+                          });
+                        } finally {
+                          setIsCreatingPoFromForecast(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      <Truck size={14} />
+                      <span>
+                        {isCreatingPoFromForecast ? 'Đang gom PO...' : 'Tạo PO Nháp từ AI Dự báo (1-chạm)'}
+                      </span>
+                    </button>
+                  )}
+
+                <button
+                  type="button"
+                  disabled={isLoadingForecast}
+                  onClick={() => fetchAiForecast(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCw size={14} className={cn(isLoadingForecast && 'animate-spin')} />
+                  <span>{isLoadingForecast ? 'Đang phân tích...' : 'Phân tích lại'}</span>
+                </button>
+              </div>
             </div>
 
             {forecastError ? (
@@ -1299,6 +1588,95 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
         </div>
       )}
 
+      {/* ===================================================================== */}
+      {/* TAB NHẬP HÀNG: PO & NHÀ CUNG CẤP (ĐỢT 2)                             */}
+      {/* ===================================================================== */}
+      {activeSubTab === 'PO' && (
+        <PurchaseOrdersTab
+          branchId={branchId}
+          ingredients={inventoryData}
+          suppliers={suppliers}
+          onDataChanged={fetchData}
+          onSuccess={(title, message, subMessage) =>
+            setSuccessModal({ title, message, subMessage })
+          }
+          onError={(title, error) => setErrorModal({ title, error })}
+        />
+      )}
+
+      {activeSubTab === 'SUPPLIERS' && (
+        <SuppliersTab
+          onSuppliersChanged={fetchData}
+          onSuccess={(title, message, subMessage) =>
+            setSuccessModal({ title, message, subMessage })
+          }
+          onError={(title, error) => setErrorModal({ title, error })}
+        />
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB CHUYỂN KHO NỘI BỘ ĐA CHI NHÁNH (ĐỢT 2)                           */}
+      {/* ===================================================================== */}
+      {activeSubTab === 'TRANSFERS' && (
+        <StockTransfersTab
+          branchId={branchId}
+          user={user}
+          branches={branches}
+          ingredients={inventoryData}
+          onDataChanged={fetchData}
+          onSuccess={(title, message, subMessage) =>
+            setSuccessModal({ title, message, subMessage })
+          }
+          onError={(title, error) => setErrorModal({ title, error })}
+        />
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 5: KIỂM KÊ KHO (STOCKTAKE — CHỐNG TRỪ ĐÚP countedAt)              */}
+      {/* ===================================================================== */}
+      {activeSubTab === 'STOCKTAKE' && (
+        <StocktakeTab
+          branchId={branchId}
+          user={user}
+          ingredients={inventoryData}
+          onDataChanged={fetchData}
+          onSuccess={(title, message, subMessage) =>
+            setSuccessModal({ title, message, subMessage })
+          }
+          onError={(title, error) => setErrorModal({ title, error })}
+        />
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 6: XUẤT HỦY / HAO HỤT (WASTAGE)                                   */}
+      {/* ===================================================================== */}
+      {activeSubTab === 'WASTAGE' && (
+        <WastageTab
+          branchId={branchId}
+          user={user}
+          ingredients={inventoryData}
+          onDataChanged={fetchData}
+          onSuccess={(title, message, subMessage) =>
+            setSuccessModal({ title, message, subMessage })
+          }
+          onError={(title, error) => setErrorModal({ title, error })}
+        />
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 7: CHÍNH SÁCH KHO (INVENTORY SETTINGS)                            */}
+      {/* ===================================================================== */}
+      {activeSubTab === 'SETTINGS' && (
+        <InventorySettingsTab
+          branchId={branchId}
+          user={user}
+          onSuccess={(title, message, subMessage) =>
+            setSuccessModal({ title, message, subMessage })
+          }
+          onError={(title, error) => setErrorModal({ title, error })}
+        />
+      )}
+
       {/* Add Ingredient Modal */}
       {showAddIngredientModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -1408,6 +1786,90 @@ export const InventoryManagement: React.FC<{ branchId: string }> = ({ branchId }
                     className="w-full px-3.5 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:border-blue-500 text-sm"
                     required
                   />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-zinc-100">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-zinc-600 mb-1">
+                    Đơn vị mua hàng (UoM)
+                  </label>
+                  <input
+                    type="text"
+                    value={addIngredientForm.purchaseUnit}
+                    onChange={(e) =>
+                      setAddIngredientForm({
+                        ...addIngredientForm,
+                        purchaseUnit: e.target.value,
+                      })
+                    }
+                    placeholder="VD: Thùng 12L, Bao 1kg"
+                    className="w-full px-3.5 py-2 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:border-blue-500 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-zinc-600 mb-1">
+                    Hệ số quy đổi (→ {addIngredientForm.unit || 'base'})
+                  </label>
+                  <input
+                    type="number"
+                    step="0.0001"
+                    min="0.0001"
+                    value={addIngredientForm.conversionFactor}
+                    onChange={(e) =>
+                      setAddIngredientForm({
+                        ...addIngredientForm,
+                        conversionFactor: e.target.value,
+                      })
+                    }
+                    placeholder="VD: 12000"
+                    className="w-full px-3.5 py-2 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:border-blue-500 text-xs font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-zinc-600 mb-1">
+                    Ngưỡng hao hụt riêng (%)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="100"
+                    value={addIngredientForm.allowedVariancePercent}
+                    onChange={(e) =>
+                      setAddIngredientForm({
+                        ...addIngredientForm,
+                        allowedVariancePercent: e.target.value,
+                      })
+                    }
+                    placeholder="VD: 2.5 (trống = mặc định)"
+                    className="w-full px-3.5 py-2 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:border-blue-500 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-zinc-600 mb-1">
+                    NCC mặc định (gom PO AI)
+                  </label>
+                  <select
+                    value={addIngredientForm.defaultSupplierId}
+                    onChange={(e) =>
+                      setAddIngredientForm({
+                        ...addIngredientForm,
+                        defaultSupplierId: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:border-blue-500 text-xs"
+                  >
+                    <option value="">-- Chưa gán --</option>
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.code} — {s.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
