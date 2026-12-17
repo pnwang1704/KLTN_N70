@@ -348,7 +348,11 @@ export class PayrollExportService {
         .fontSize(isThermal ? 7 : 8)
         .fillColor('#777777')
         .text(
-          `Chốt theo snapshot lúc: ${snap?.snapshotAt ? new Date(snap.snapshotAt).toLocaleString('vi-VN') : new Date().toLocaleString('vi-VN')}`,
+          `Chốt theo snapshot lúc: ${
+            snap?.snapshotAt
+              ? new Date(snap.snapshotAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
+              : new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
+          }`,
           { align: 'center' },
         );
 

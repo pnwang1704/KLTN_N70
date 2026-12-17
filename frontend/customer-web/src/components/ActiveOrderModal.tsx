@@ -115,7 +115,11 @@ export const ActiveOrderModal: React.FC<ActiveOrderModalProps> = ({
             {/* Orders list (grouped by round) */}
             {orders.map((order, orderIndex) => {
               const orderTime = order.createdAt 
-                ? new Date(order.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+                ? new Date(order.createdAt).toLocaleTimeString('vi-VN', {
+                    timeZone: 'Asia/Ho_Chi_Minh',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
                 : '';
               
               return (

@@ -196,7 +196,7 @@ export class TelegramLoyaltyService implements OnModuleInit, OnModuleDestroy {
     }
     if (c.nearestExpiryDate && c.nearestExpiryPoints > 0) {
       lines.push(
-        `⏳ Lưu ý: <b>${c.nearestExpiryPoints} điểm</b> sẽ hết hạn vào ${new Date(c.nearestExpiryDate).toLocaleDateString('vi-VN')}`,
+        `⏳ Lưu ý: <b>${c.nearestExpiryPoints} điểm</b> sẽ hết hạn vào ${new Date(c.nearestExpiryDate).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}`,
       );
     }
     return lines.join('\n');
@@ -261,7 +261,9 @@ export class TelegramLoyaltyService implements OnModuleInit, OnModuleDestroy {
         const lines = ['📜 <b>5 giao dịch điểm gần nhất:</b>'];
         for (const tx of recent) {
           const sign = tx.points > 0 ? `+${tx.points}` : `${tx.points}`;
-          const dateStr = new Date(tx.createdAt).toLocaleDateString('vi-VN');
+          const dateStr = new Date(tx.createdAt).toLocaleDateString('vi-VN', {
+            timeZone: 'Asia/Ho_Chi_Minh',
+          });
           lines.push(`• ${dateStr}: <b>${sign}đ</b> — ${tx.note || tx.type}`);
         }
         await this.sendMessage(chatId, lines.join('\n'), this.mainMenuKeyboard());

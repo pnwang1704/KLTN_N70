@@ -154,7 +154,7 @@ services:
     ports:
       - '3000:3000'
     environment:
-      - TZ=Asia/Ho_Chi_Minh
+      - TZ=UTC
       - PORT=3000
       - RABBITMQ_URL=amqp://user:password@rabbitmq:5672
       - ORDER_SERVICE_URL=http://order-service:3004
@@ -191,7 +191,7 @@ services:
     ports:
       - '3004:3004' # Socket.IO port
     environment:
-      - TZ=Asia/Ho_Chi_Minh
+      - TZ=UTC
       - RABBITMQ_URL=amqp://user:password@rabbitmq:5672
       - DATABASE_URL=${ORDER_DATABASE_URL}
       - DATABASE_SSL=true
@@ -212,6 +212,7 @@ services:
       context: ./services/inventory-service
     container_name: fnb_inventory_service
     environment:
+      - TZ=UTC
       - RABBITMQ_URL=amqp://user:password@rabbitmq:5672
       - DATABASE_URL=${INVENTORY_DATABASE_URL}
       - DATABASE_SSL=true
@@ -265,6 +266,7 @@ services:
     ports:
       - '3005:3005'
     environment:
+      - TZ=UTC
       - PORT=3005
       - RABBITMQ_URL=amqp://user:password@rabbitmq:5672
       - DATABASE_URL=${REPORTING_DATABASE_URL}

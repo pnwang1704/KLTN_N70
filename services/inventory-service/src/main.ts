@@ -1,6 +1,10 @@
+import { types } from 'pg';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { MicroserviceOptions, Transport } from '@nestjs/microservices';
+
+// Neon PostgreSQL chạy GMT/UTC: luôn parse cột `timestamp without time zone` (OID 1114) theo UTC
+types.setTypeParser(1114, (val: string) => (val ? new Date(`${val.replace(' ', 'T')}Z`) : null));
 
 async function bootstrap() {
   const app = await NestFactory.createMicroservice<MicroserviceOptions>(AppModule, {

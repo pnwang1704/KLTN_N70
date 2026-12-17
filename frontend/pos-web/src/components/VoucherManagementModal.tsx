@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Ticket, Plus, X, Trash2, Power, Pencil, RefreshCw } from 'lucide-react';
 import api from '../lib/axios';
-import { cn, formatCurrency } from '../lib/utils';
+import { cn, formatCurrency, toVnDateInputValue } from '../lib/utils';
 
 interface VoucherItem {
   id: string;
@@ -80,7 +80,7 @@ export const VoucherManagementModal: React.FC<VoucherManagementModalProps> = ({
       minOrderAmount: String(v.minOrderAmount || 0),
       maxUses: v.maxUses != null ? String(v.maxUses) : '',
       branchId: v.branchId || '',
-      expiresAt: v.expiresAt ? new Date(v.expiresAt).toISOString().slice(0, 10) : '',
+      expiresAt: v.expiresAt ? toVnDateInputValue(v.expiresAt) : '',
     });
     setErrorMsg(null);
   };

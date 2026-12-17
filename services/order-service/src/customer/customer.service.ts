@@ -18,6 +18,7 @@ import {
   DEFAULT_REDEEM_PACKAGES,
 } from './entities/loyalty-setting.entity';
 import { VoucherService } from '../voucher/voucher.service';
+import { getVnDateParts } from '../common/utils/vn-time.util';
 
 export interface CustomerSummary extends Customer {
   tierName: string;
@@ -479,7 +480,7 @@ export class CustomerService implements OnModuleInit {
     let isBirthdayMonth = false;
     if (customer.birthday) {
       const parsed = new Date(customer.birthday);
-      if (!Number.isNaN(parsed.getTime()) && parsed.getMonth() === new Date().getMonth()) {
+      if (!Number.isNaN(parsed.getTime()) && getVnDateParts(parsed).month === getVnDateParts(new Date()).month) {
         isBirthdayMonth = true;
       }
     }
@@ -728,7 +729,7 @@ export class CustomerService implements OnModuleInit {
     );
 
     if (updatedSummary.telegramChatId && this.telegramNotifier) {
-      const expStr = voucherExpiry.toLocaleDateString('vi-VN');
+      const expStr = voucherExpiry.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
       const msg = [
         `🎁 <b>Đổi Voucher thành công!</b>`,
         `🎟️ Mã khuyến mãi: <code>${voucher.code}</code>`,

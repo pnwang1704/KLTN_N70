@@ -16,6 +16,7 @@ import { CreateExpenseDto } from './dto/create-expense.dto';
 import { EventsGateway } from '../events/events.gateway';
 import { VoucherService } from '../voucher/voucher.service';
 import { CustomerService } from '../customer/customer.service';
+import { getVnDateParts } from '../common/utils/vn-time.util';
 
 @Injectable()
 export class OrderService {
@@ -952,12 +953,13 @@ export class OrderService {
   }> {
     const { branchId, cashierId, fromDate, toDate } = params;
 
+    const todayVn = getVnDateParts(new Date()).dateKey;
     let startDate: Date;
     if (fromDate) {
       startDate = new Date(fromDate);
     } else {
-      startDate = new Date();
-      startDate.setHours(0, 0, 0, 0);
+      // Đầu ngày theo múi giờ Việt Nam (00:00:00 +07:00)
+      startDate = new Date(`${todayVn}T00:00:00+07:00`);
     }
 
     let endDate: Date;
@@ -1034,7 +1036,7 @@ export class OrderService {
       totalExpense,
       totalOrders: orders.length,
       cashierId,
-      date: new Date().toISOString().split('T')[0],
+      date: todayVn,
       expenses: expenses.map(e => ({
         id: e.id,
         branchId: e.branchId,
