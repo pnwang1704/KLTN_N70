@@ -1154,48 +1154,26 @@ export const InventorySettingsTab: React.FC<{
       </div>
 
       <form onSubmit={handleSave} className="p-6 space-y-5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-bold uppercase text-zinc-600 mb-1.5">
-              Ngưỡng hao hụt kiểm kê cho phép (%)
-            </label>
-            <input
-              type="number"
-              step="0.1"
-              min="0"
-              max="100"
-              disabled={isLoading}
-              value={form.defaultAllowedVariancePercent}
-              onChange={(e) =>
-                setForm({ ...form, defaultAllowedVariancePercent: e.target.value })
-              }
-              className="w-full px-3.5 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl text-sm font-bold text-blue-700 focus:outline-none focus:border-blue-500"
-              required
-            />
-            <p className="text-[11px] text-zinc-400 mt-1">
-              Mặc định 3%. Nguyên liệu có thể cấu hình ngưỡng riêng để ghi đè.
-            </p>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold uppercase text-zinc-600 mb-1.5">
-              Cảnh báo cận hạn sử dụng (ngày)
-            </label>
-            <input
-              type="number"
-              step="1"
-              min="1"
-              max="365"
-              disabled={isLoading}
-              value={form.expiryWarningDays}
-              onChange={(e) => setForm({ ...form, expiryWarningDays: e.target.value })}
-              className="w-full px-3.5 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl text-sm font-bold text-zinc-900 focus:outline-none focus:border-blue-500"
-              required
-            />
-            <p className="text-[11px] text-zinc-400 mt-1">
-              Số ngày cảnh báo trước hạn sử dụng (mặc định 5 ngày).
-            </p>
-          </div>
+        <div>
+          <label className="block text-xs font-bold uppercase text-zinc-600 mb-1.5">
+            Ngưỡng hao hụt kiểm kê cho phép (%)
+          </label>
+          <input
+            type="number"
+            step="0.1"
+            min="0"
+            max="100"
+            disabled={isLoading}
+            value={form.defaultAllowedVariancePercent}
+            onChange={(e) =>
+              setForm({ ...form, defaultAllowedVariancePercent: e.target.value })
+            }
+            className="w-full max-w-sm px-3.5 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl text-sm font-bold text-blue-700 focus:outline-none focus:border-blue-500"
+            required
+          />
+          <p className="text-[11px] text-zinc-400 mt-1">
+            Mặc định 3%. Áp dụng chung cho toàn bộ nguyên liệu không cấu hình ngưỡng lệch riêng (nguyên liệu có thể ghi đè tại mục Sửa nguyên liệu).
+          </p>
         </div>
 
         <div className="space-y-3 pt-2 border-t border-zinc-100">

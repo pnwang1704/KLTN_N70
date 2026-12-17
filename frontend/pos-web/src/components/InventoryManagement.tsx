@@ -23,6 +23,7 @@ import {
   Truck,
   ArrowLeftRight,
   Building2,
+  Pencil,
 } from 'lucide-react';
 import { io } from 'socket.io-client';
 import api from '../lib/axios';
@@ -79,6 +80,12 @@ export const InventoryManagement: React.FC<{
   const [isCreatingPoFromForecast, setIsCreatingPoFromForecast] = useState(false);
   const [forecastError, setForecastError] = useState<string | null>(null);
 
+  // Bộ lọc Sổ cái Xuất - Nhập kho
+  const [ledgerFilterType, setLedgerFilterType] = useState<
+    'ALL' | 'ORDER' | 'PO_RECEIPT' | 'STOCKTAKE' | 'TRANSFER' | 'WASTAGE' | 'MANUAL'
+  >('ALL');
+  const [ledgerSearch, setLedgerSearch] = useState('');
+
   const handleSelectMainTab = (main: MainInventoryTab) => {
     setActiveMainTab(main);
     if (main === 'STOCKS_BOM') setActiveSubTab('STOCKS');
@@ -99,6 +106,18 @@ export const InventoryManagement: React.FC<{
 
   const [showStockInModal, setShowStockInModal] = useState(false);
   const [showAddIngredientModal, setShowAddIngredientModal] = useState(false);
+  const [editingIngredient, setEditingIngredient] = useState<any | null>(null);
+  const [editIngredientForm, setEditIngredientForm] = useState({
+    name: '',
+    unit: 'g',
+    minStockThreshold: '500',
+    costPerUnit: '100',
+    purchaseUnit: '',
+    conversionFactor: '1',
+    allowedVariancePercent: '',
+    defaultSupplierId: '',
+  });
+  const [isUpdatingIngredient, setIsUpdatingIngredient] = useState(false);
 
   // Notification Modals
   const [successModal, setSuccessModal] = useState<{ title?: string; message: string; subMessage?: string } | null>(null);
@@ -360,6 +379,63 @@ export const InventoryManagement: React.FC<{
     }
   };
 
+  const handleOpenEditIngredient = (item: any) => {
+    setEditingIngredient(item);
+    setEditIngredientForm({
+      name: item.name || '',
+      unit: item.unit || 'g',
+      minStockThreshold: String(item.minThreshold ?? 0),
+      costPerUnit: String(item.costPerUnit ?? 0),
+      purchaseUnit: item.purchaseUnit || '',
+      conversionFactor: String(item.conversionFactor ?? 1),
+      allowedVariancePercent:
+        item.allowedVariancePercent !== null && item.allowedVariancePercent !== undefined
+          ? String(item.allowedVariancePercent)
+          : '',
+      defaultSupplierId: item.defaultSupplierId || '',
+    });
+  };
+
+  const handleUpdateIngredient = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingIngredient) return;
+    const trimmedName = editIngredientForm.name.trim();
+    if (!trimmedName) return;
+    setIsUpdatingIngredient(true);
+    try {
+      const minThresholdNum = Math.max(0, parseFloat(editIngredientForm.minStockThreshold) || 0);
+      const costNum = Math.max(0, parseFloat(editIngredientForm.costPerUnit) || 0);
+      const convFactorNum = Math.max(0.0001, parseFloat(editIngredientForm.conversionFactor) || 1);
+      const allowedVarRaw = editIngredientForm.allowedVariancePercent.trim();
+      await api.put(`/inventory/ingredients/${editingIngredient.id}`, {
+        name: trimmedName,
+        unit: editIngredientForm.unit.trim() || editingIngredient.unit,
+        minStock: minThresholdNum,
+        minStockThreshold: minThresholdNum,
+        costPerUnit: costNum,
+        purchaseUnit: editIngredientForm.purchaseUnit.trim() || null,
+        conversionFactor: convFactorNum,
+        allowedVariancePercent: allowedVarRaw === '' ? null : Math.max(0, parseFloat(allowedVarRaw) || 0),
+        defaultSupplierId: editIngredientForm.defaultSupplierId || null,
+      });
+      setEditingIngredient(null);
+      await fetchData();
+      setSuccessModal({
+        title: 'Cập nhật nguyên liệu thành công',
+        message: `Đã lưu thông tin & cấu hình NCC/UoM cho "${trimmedName}".`,
+      });
+    } catch (err: any) {
+      const serverMsg =
+        err?.response?.data?.message || err?.message || 'Không thể cập nhật nguyên liệu!';
+      setErrorModal({
+        title: 'Lỗi cập nhật nguyên liệu',
+        error: Array.isArray(serverMsg) ? serverMsg.join(', ') : String(serverMsg),
+      });
+    } finally {
+      setIsUpdatingIngredient(false);
+    }
+  };
+
   const handleDeleteIngredient = async () => {
     if (!ingredientToDelete) return;
     try {
@@ -462,6 +538,9 @@ export const InventoryManagement: React.FC<{
         : Number(ingredient.currentStock ?? 0);
     const minVal = Number(ingredient.minStock || ingredient.minStockThreshold || 0);
     const branchWac = Number(stock?.averageCost || ingredient.averageCost || ingredient.costPerUnit || 0);
+    const defaultSupplier = ingredient.defaultSupplierId
+      ? suppliers.find((s) => String(s.id) === String(ingredient.defaultSupplierId))
+      : null;
     return {
       id: ingredient.id,
       name: ingredient.name,
@@ -476,6 +555,8 @@ export const InventoryManagement: React.FC<{
         ingredient.allowedVariancePercent !== null && ingredient.allowedVariancePercent !== undefined
           ? Number(ingredient.allowedVariancePercent)
           : null,
+      defaultSupplierId: ingredient.defaultSupplierId || null,
+      defaultSupplierName: defaultSupplier ? `${defaultSupplier.code} — ${defaultSupplier.name}` : null,
     };
   });
 
@@ -844,7 +925,7 @@ export const InventoryManagement: React.FC<{
                     <tr key={item.id} className="hover:bg-zinc-50 transition-colors">
                       <td className="px-6 py-4">
                         <div className="font-bold text-zinc-800">{item.name}</div>
-                        {(item.purchaseUnit || item.allowedVariancePercent !== null) && (
+                        {(item.purchaseUnit || item.allowedVariancePercent !== null || item.defaultSupplierName) && (
                           <div className="text-[11px] text-zinc-400 mt-0.5 flex flex-wrap gap-2">
                             {item.purchaseUnit && (
                               <span>
@@ -854,6 +935,11 @@ export const InventoryManagement: React.FC<{
                             {item.allowedVariancePercent !== null && (
                               <span className="text-amber-700 font-semibold">
                                 Ngưỡng lệch: ±{item.allowedVariancePercent}%
+                              </span>
+                            )}
+                            {item.defaultSupplierName && (
+                              <span className="text-blue-600 font-semibold">
+                                NCC: {item.defaultSupplierName}
                               </span>
                             )}
                           </div>
@@ -902,6 +988,14 @@ export const InventoryManagement: React.FC<{
                             className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
                           >
                             <Plus size={13} /> Nhập thêm kho
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditIngredient(item)}
+                            title={`Sửa ${item.name} & gán NCC mặc định`}
+                            className="p-2 text-zinc-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors inline-flex items-center justify-center cursor-pointer"
+                          >
+                            <Pencil size={15} />
                           </button>
                           <button
                             onClick={() =>
@@ -1254,8 +1348,94 @@ export const InventoryManagement: React.FC<{
       {/* ===================================================================== */}
       {/* TAB 3: LỊCH SỬ XUẤT - NHẬP KHO (STOCK TRANSACTIONS LOG)               */}
       {/* ===================================================================== */}
-      {activeSubTab === 'TRANSACTIONS' && (
+      {activeSubTab === 'TRANSACTIONS' && (() => {
+        const resolveLedgerGroup = (tx: any): string => {
+          const ref = String(tx.referenceType || '').toUpperCase();
+          if (ref && ['ORDER', 'PO_RECEIPT', 'STOCKTAKE', 'TRANSFER', 'WASTAGE', 'MANUAL'].includes(ref)) {
+            return ref;
+          }
+          const t = String(tx.type || '').toUpperCase();
+          if (t.startsWith('ORDER_')) return 'ORDER';
+          if (t === 'PO_RECEIPT') return 'PO_RECEIPT';
+          if (t === 'STOCKTAKE_ADJUST') return 'STOCKTAKE';
+          if (t.startsWith('TRANSFER_')) return 'TRANSFER';
+          if (t === 'WASTAGE') return 'WASTAGE';
+          return 'MANUAL';
+        };
+
+        const groupCounts: Record<string, number> = {
+          ALL: transactions.length,
+          ORDER: 0,
+          PO_RECEIPT: 0,
+          STOCKTAKE: 0,
+          TRANSFER: 0,
+          WASTAGE: 0,
+          MANUAL: 0,
+        };
+        for (const tx of transactions) {
+          const g = resolveLedgerGroup(tx);
+          if (g in groupCounts) groupCounts[g] += 1;
+        }
+
+        const q = ledgerSearch.trim().toLowerCase();
+        const filteredTransactions = transactions.filter((tx: any) => {
+          if (ledgerFilterType !== 'ALL' && resolveLedgerGroup(tx) !== ledgerFilterType) {
+            return false;
+          }
+          if (q) {
+            const name = String(tx.itemName || getIngById(tx.itemId)?.name || '').toLowerCase();
+            const note = String(tx.note || '').toLowerCase();
+            const code = String(tx.orderCode || tx.referenceId || '').toLowerCase();
+            if (!name.includes(q) && !note.includes(q) && !code.includes(q)) return false;
+          }
+          return true;
+        });
+
+        const filterButtons: Array<{
+          key: 'ALL' | 'ORDER' | 'PO_RECEIPT' | 'STOCKTAKE' | 'TRANSFER' | 'WASTAGE' | 'MANUAL';
+          label: string;
+        }> = [
+          { key: 'ALL', label: 'Tất cả' },
+          { key: 'ORDER', label: 'Bán hàng (ORDER)' },
+          { key: 'PO_RECEIPT', label: 'Nhập PO' },
+          { key: 'STOCKTAKE', label: 'Kiểm kê' },
+          { key: 'TRANSFER', label: 'Chuyển kho' },
+          { key: 'WASTAGE', label: 'Xuất hủy' },
+          { key: 'MANUAL', label: 'Thủ công' },
+        ];
+
+        return (
         <div className="bg-white rounded-2xl shadow-sm border border-zinc-200 overflow-hidden">
+          <div className="p-4 border-b border-zinc-200 bg-zinc-50/70 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {filterButtons.map((btn) => (
+                <button
+                  key={btn.key}
+                  type="button"
+                  onClick={() => setLedgerFilterType(btn.key)}
+                  className={cn(
+                    'px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer border',
+                    ledgerFilterType === btn.key
+                      ? 'bg-zinc-900 text-white border-zinc-900'
+                      : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-100',
+                  )}
+                >
+                  {btn.label} ({groupCounts[btn.key] || 0})
+                </button>
+              ))}
+            </div>
+            <div className="relative w-full sm:w-64">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+              <input
+                type="text"
+                value={ledgerSearch}
+                onChange={(e) => setLedgerSearch(e.target.value)}
+                placeholder="Tìm tên nguyên liệu, ghi chú..."
+                className="w-full pl-8 pr-3 py-1.5 bg-white border border-zinc-200 rounded-xl text-xs focus:outline-none focus:border-blue-500"
+              />
+            </div>
+          </div>
+
           <table className="w-full text-left text-sm">
             <thead className="bg-zinc-100 text-zinc-600 font-semibold border-b border-zinc-200 text-xs uppercase">
               <tr>
@@ -1269,14 +1449,16 @@ export const InventoryManagement: React.FC<{
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-200">
-              {transactions.length === 0 ? (
+              {filteredTransactions.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="text-center py-12 text-zinc-400 text-xs">
-                    Chưa có lịch sử xuất - nhập kho nào được ghi nhận
+                    {transactions.length === 0
+                      ? 'Chưa có lịch sử xuất - nhập kho nào được ghi nhận'
+                      : 'Không tìm thấy giao dịch phù hợp với bộ lọc'}
                   </td>
                 </tr>
               ) : (
-                transactions.map((tx: any) => {
+                filteredTransactions.map((tx: any) => {
                   const change = Number(tx.changeQuantity ?? tx.changeAmount ?? 0);
                   const txType = String(tx.type || '');
                   const badgeMap: Record<string, { label: string; cls: string; down?: boolean }> = {
@@ -1350,7 +1532,8 @@ export const InventoryManagement: React.FC<{
             </tbody>
           </table>
         </div>
-      )}
+        );
+      })()}
 
       {/* ===================================================================== */}
       {/* TAB 4: AI DỰ BÁO NHU CẦU NHẬP NGUYÊN LIỆU (7 NGÀY TỚI)                */}
@@ -1384,13 +1567,18 @@ export const InventoryManagement: React.FC<{
 
               <div className="flex flex-wrap items-center gap-2">
                 {Array.isArray(forecastData?.items) &&
-                  forecastData.items.some((i: any) => Number(i.suggestedRestock || 0) > 0) && (
+                  forecastData.items.some(
+                    (i: any) => i.urgency !== 'SAFE' && Number(i.suggestedRestock || 0) > 0,
+                  ) && (
                     <button
                       type="button"
                       disabled={isCreatingPoFromForecast}
                       onClick={async () => {
                         const suggestedItems = (forecastData?.items || [])
-                          .filter((i: any) => Number(i.suggestedRestock || 0) > 0)
+                          .filter(
+                            (i: any) =>
+                              i.urgency !== 'SAFE' && Number(i.suggestedRestock || 0) > 0,
+                          )
                           .map((i: any) => ({
                             ingredientId: i.ingredientId,
                             suggestedBaseQty: Number(i.suggestedRestock),
@@ -1405,7 +1593,7 @@ export const InventoryManagement: React.FC<{
                           const count = res.data?.createdCount || 1;
                           setSuccessModal({
                             title: 'Tạo PO nháp 1-chạm thành công',
-                            message: `Đã tự động gom nhóm theo Nhà cung cấp và quy đổi đơn vị mua thành ${count} Đơn nhập hàng (DRAFT).`,
+                            message: `Đã tạo ${count} Đơn nhập hàng (DRAFT) — tự động gom nhóm theo cùng NCC và tách riêng nguyên liệu chưa gán NCC.`,
                             subMessage: 'Đang chuyển sang tab Nhập hàng (NCC & PO) để bạn kiểm tra và xác nhận đặt hàng.',
                           });
                           setActiveMainTab('PROCUREMENT');
@@ -1452,7 +1640,9 @@ export const InventoryManagement: React.FC<{
               <div className="space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="p-3.5 rounded-xl bg-white border border-red-200">
-                    <div className="text-[11px] font-bold uppercase text-red-600">Khẩn cấp (≤ 2 ngày)</div>
+                    <div className="text-[11px] font-bold uppercase text-red-600">
+                      Khẩn cấp (≤ 2 ngày / Dưới tối thiểu)
+                    </div>
                     <div className="text-xl font-black text-red-600 mt-0.5">
                       {forecastData.criticalCount} mặt hàng
                     </div>
@@ -1517,11 +1707,33 @@ export const InventoryManagement: React.FC<{
                     </td>
                   </tr>
                 ) : (
-                  forecastData.items.map((item: any) => (
+                  forecastData.items.map((item: any) => {
+                    const matchedIng = ingredients.find((g) => String(g.id) === String(item.ingredientId));
+                    const matchedSup = matchedIng?.defaultSupplierId
+                      ? suppliers.find((s) => String(s.id) === String(matchedIng.defaultSupplierId))
+                      : null;
+                    const needsOrder = item.urgency !== 'SAFE' && Number(item.suggestedRestock || 0) > 0;
+                    return (
                     <tr key={item.ingredientId} className="hover:bg-zinc-50 transition-colors">
-                      <td className="px-4 py-3.5 font-bold text-zinc-900">
-                        {item.name}
-                        <span className="ml-1.5 text-xs font-normal text-zinc-400">({item.unit})</span>
+                      <td className="px-4 py-3.5">
+                        <div className="font-bold text-zinc-900">
+                          {item.name}
+                          <span className="ml-1.5 text-xs font-normal text-zinc-400">({item.unit})</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          {matchedSup ? (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-semibold">
+                              NCC: {matchedSup.code} — {matchedSup.name}
+                            </span>
+                          ) : needsOrder ? (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold">
+                              Chưa gán NCC — tách PO riêng
+                            </span>
+                          ) : null}
+                          {item.reason && (
+                            <span className="text-[11px] text-zinc-500">• {item.reason}</span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3.5 text-right font-semibold text-zinc-700">
                         {Number(item.currentStock).toLocaleString('vi-VN')}
@@ -1551,36 +1763,61 @@ export const InventoryManagement: React.FC<{
                         )}
                       </td>
                       <td className="px-4 py-3.5 text-right font-black text-indigo-700">
-                        {item.suggestedRestock > 0
+                        {needsOrder
                           ? `+${Number(item.suggestedRestock).toLocaleString('vi-VN')} ${item.unit}`
                           : '0'}
                       </td>
                       <td className="px-4 py-3.5 text-right font-semibold text-zinc-800">
-                        {item.estimatedCost > 0 ? formatCurrency(item.estimatedCost) : '—'}
+                        {needsOrder && item.estimatedCost > 0 ? formatCurrency(item.estimatedCost) : '—'}
                       </td>
                       <td className="px-4 py-3.5 text-right">
-                        {item.suggestedRestock > 0 ? (
+                        {needsOrder ? (
                           <button
                             type="button"
-                            onClick={() => {
-                              setStockInForm({
-                                ingredientId: item.ingredientId,
-                                quantity: String(item.suggestedRestock),
-                                note: 'Nhập kho theo đề xuất AI dự báo 7 ngày',
-                              });
-                              setShowStockInModal(true);
+                            disabled={isCreatingPoFromForecast}
+                            onClick={async () => {
+                              setIsCreatingPoFromForecast(true);
+                              try {
+                                const res = await api.post('/inventory/purchase-orders/from-forecast', {
+                                  branchId: branchId && branchId !== 'ALL' ? branchId : '1',
+                                  items: [
+                                    {
+                                      ingredientId: item.ingredientId,
+                                      suggestedBaseQty: Number(item.suggestedRestock),
+                                    },
+                                  ],
+                                });
+                                const poCode = res.data?.purchaseOrders?.[0]?.code || 'PO nháp';
+                                setSuccessModal({
+                                  title: 'Đã tạo PO nháp theo gợi ý AI',
+                                  message: `Đã khởi tạo ${poCode} (DRAFT) cho "${item.name}" theo quy cách đóng gói và NCC mặc định.`,
+                                  subMessage: 'Đang chuyển sang tab Nhập hàng (NCC & PO) để bạn kiểm tra và xác nhận đặt hàng.',
+                                });
+                                setActiveMainTab('PROCUREMENT');
+                                setActiveSubTab('PO');
+                              } catch (err: any) {
+                                setErrorModal({
+                                  title: 'Lỗi tạo PO nháp',
+                                  error:
+                                    err?.response?.data?.message ||
+                                    'Không thể tạo đơn nhập hàng cho nguyên liệu này.',
+                                });
+                              } finally {
+                                setIsCreatingPoFromForecast(false);
+                              }
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
                           >
-                            <PlusCircle size={13} />
-                            <span>Nhập theo gợi ý</span>
+                            <Truck size={13} />
+                            <span>Tạo PO nháp</span>
                           </button>
                         ) : (
                           <span className="text-xs text-zinc-400">Đủ dùng</span>
                         )}
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -1878,6 +2115,185 @@ export const InventoryManagement: React.FC<{
                 className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl active:scale-95 transition-transform mt-2 cursor-pointer"
               >
                 Xác nhận Thêm Nguyên Liệu
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Ingredient Modal (Cập nhật UoM, Ngưỡng lệch & Liên kết NCC mặc định) */}
+      {editingIngredient && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200">
+            <div className="px-6 py-4 border-b border-zinc-200 flex justify-between items-center bg-zinc-50">
+              <h3 className="font-bold text-lg text-zinc-900">Chỉnh sửa Nguyên liệu &amp; NCC</h3>
+              <button
+                type="button"
+                onClick={() => setEditingIngredient(null)}
+                className="p-1 text-zinc-400 hover:text-zinc-900 cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateIngredient} className="p-6 space-y-4">
+              <div>
+                <label className="block text-sm font-semibold text-zinc-900 mb-1.5">
+                  Tên nguyên liệu
+                </label>
+                <input
+                  type="text"
+                  value={editIngredientForm.name}
+                  onChange={(e) =>
+                    setEditIngredientForm({ ...editIngredientForm, name: e.target.value })
+                  }
+                  className="w-full px-4 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:border-blue-500 text-sm"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                    Đơn vị cơ bản
+                  </label>
+                  <input
+                    type="text"
+                    value={editIngredientForm.unit}
+                    onChange={(e) =>
+                      setEditIngredientForm({ ...editIngredientForm, unit: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:border-blue-500 text-sm"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                    Cảnh báo tối thiểu
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={editIngredientForm.minStockThreshold}
+                    onChange={(e) =>
+                      setEditIngredientForm({
+                        ...editIngredientForm,
+                        minStockThreshold: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:border-blue-500 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                    Giá vốn (đ/ĐV)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={editIngredientForm.costPerUnit}
+                    onChange={(e) =>
+                      setEditIngredientForm({
+                        ...editIngredientForm,
+                        costPerUnit: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:border-blue-500 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-zinc-100">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                    Đơn vị mua (PO)
+                  </label>
+                  <input
+                    type="text"
+                    value={editIngredientForm.purchaseUnit}
+                    onChange={(e) =>
+                      setEditIngredientForm({
+                        ...editIngredientForm,
+                        purchaseUnit: e.target.value,
+                      })
+                    }
+                    placeholder="VD: Thùng 12L, Bao 1kg"
+                    className="w-full px-3 py-2 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:border-blue-500 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                    Hệ số quy đổi (về {editIngredientForm.unit})
+                  </label>
+                  <input
+                    type="number"
+                    step="0.0001"
+                    min="0.0001"
+                    value={editIngredientForm.conversionFactor}
+                    onChange={(e) =>
+                      setEditIngredientForm({
+                        ...editIngredientForm,
+                        conversionFactor: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:border-blue-500 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                    Ngưỡng lệch riêng (%)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="100"
+                    value={editIngredientForm.allowedVariancePercent}
+                    onChange={(e) =>
+                      setEditIngredientForm({
+                        ...editIngredientForm,
+                        allowedVariancePercent: e.target.value,
+                      })
+                    }
+                    placeholder="Mặc định chính sách"
+                    className="w-full px-3 py-2 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:border-blue-500 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                    NCC mặc định (cho AI PO)
+                  </label>
+                  <select
+                    value={editIngredientForm.defaultSupplierId}
+                    onChange={(e) =>
+                      setEditIngredientForm({
+                        ...editIngredientForm,
+                        defaultSupplierId: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:border-blue-500 text-xs"
+                  >
+                    <option value="">-- Chưa gán --</option>
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.code} — {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isUpdatingIngredient}
+                className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-xl active:scale-95 transition-transform mt-2 cursor-pointer"
+              >
+                {isUpdatingIngredient ? 'Đang lưu...' : 'Lưu thay đổi'}
               </button>
             </form>
           </div>
