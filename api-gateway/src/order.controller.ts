@@ -278,8 +278,23 @@ export class OrderController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ) {
-    const branchId = queryBranchId || req.user?.branchId || '1';
-    const cashierId = queryCashierId !== undefined ? queryCashierId : (req.user?.sub || req.user?.id);
+    const role = String(req.user?.role || '').toUpperCase();
+    let branchId: string;
+    let cashierId: string | undefined;
+
+    if (role === 'CASHIER') {
+      // CASHIER: khóa chặt cả branchId và cashierId của chính mình
+      branchId = String(req.user?.branchId || '1');
+      cashierId = req.user?.sub || req.user?.id;
+    } else if (role === 'MANAGER') {
+      // MANAGER: bắt buộc ép branchId = chi nhánh quản lý; không ép cashierId để xem được INVENTORY_PURCHASE / PAYROLL
+      branchId = req.user?.branchId ? String(req.user.branchId) : queryBranchId || '1';
+      cashierId = queryCashierId || undefined;
+    } else {
+      // ADMIN: xem toàn chuỗi hoặc lọc tự do theo branchId truyền lên
+      branchId = queryBranchId || 'ALL';
+      cashierId = queryCashierId || undefined;
+    }
     const startDate = fromDate || from;
     const endDate = toDate || to;
     return this.orderClient.send('get_expenses', {

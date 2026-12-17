@@ -57,6 +57,10 @@ export class PayrollSetting {
   @Column({ type: 'int', default: 14 })
   maxShiftHoursAnomaly: number;
 
+  // Danh sách ngày lễ chuẩn VN (YYYY-MM-DD) lưu động trong DB để áp dụng hệ số otMultiplierHoliday (3.0x)
+  @Column({ type: 'jsonb', default: () => "'[]'::jsonb" })
+  holidayDates: string[];
+
   @UpdateDateColumn()
   updatedAt: Date;
 }

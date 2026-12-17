@@ -22,4 +22,20 @@ export class CreateIngredientDto {
   @IsOptional()
   @IsNumber()
   costPerUnit?: number;
+
+  @IsOptional()
+  @IsString()
+  purchaseUnit?: string;
+
+  @IsOptional()
+  @IsNumber()
+  conversionFactor?: number;
+
+  @IsOptional()
+  @IsNumber()
+  allowedVariancePercent?: number | null;
+
+  @IsOptional()
+  @IsString()
+  defaultSupplierId?: string | null;
 }

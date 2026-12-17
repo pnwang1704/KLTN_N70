@@ -24,4 +24,20 @@ export class UpdateIngredientDto {
   @IsOptional()
   @IsNumber()
   costPerUnit?: number;
+
+  @IsOptional()
+  @IsString()
+  purchaseUnit?: string | null;
+
+  @IsOptional()
+  @IsNumber()
+  conversionFactor?: number;
+
+  @IsOptional()
+  @IsNumber()
+  allowedVariancePercent?: number | null;
+
+  @IsOptional()
+  @IsString()
+  defaultSupplierId?: string | null;
 }

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, OnModuleInit, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, IsNull } from 'typeorm';
 import { Attendance } from './entities/attendance.entity';
@@ -9,9 +9,17 @@ import { GetTimesheetDto } from './dto/get-timesheet.dto';
 import { EmployeeService } from '../employee/employee.service';
 import { ShiftService } from '../shift/shift.service';
 import { Shift } from '../shift/entities/shift.entity';
+import {
+  getVnDateParts,
+  getVnDayRange,
+  isSameVnDate,
+  parseTimeToMinutes,
+  computeShiftPunctuality,
+} from '../common/utils/vn-time.util';
+import { ActorContext, resolveScopedBranchId } from '../common/types/actor.type';
 
 @Injectable()
-export class AttendanceService {
+export class AttendanceService implements OnModuleInit {
   private readonly logger = new Logger(AttendanceService.name);
 
   constructor(
@@ -23,9 +31,21 @@ export class AttendanceService {
     private readonly shiftService: ShiftService,
   ) {}
 
+  async onModuleInit() {
+    try {
+      await this.attendanceRepository.query(
+        `UPDATE attendances SET "lateMinutes" = 1 WHERE status = 'LATE' AND ("lateMinutes" IS NULL OR "lateMinutes" = 0)`,
+      );
+      await this.attendanceRepository.query(
+        `UPDATE attendances SET "earlyLeaveMinutes" = 1 WHERE status = 'EARLY_LEAVE' AND ("earlyLeaveMinutes" IS NULL OR "earlyLeaveMinutes" = 0)`,
+      );
+    } catch (err: any) {
+      this.logger.warn(`Attendance late/early backfill warning: ${err?.message}`);
+    }
+  }
+
   private async assertAttendanceMonthNotLocked(branchId: string, date: Date): Promise<void> {
-    const month = date.getMonth() + 1;
-    const year = date.getFullYear();
+    const { month, year } = getVnDateParts(date);
     const locked = await this.payrollPeriodRepository.findOne({
       where: { branchId: String(branchId), month, year },
     });
@@ -40,11 +60,6 @@ export class AttendanceService {
     }
   }
 
-  private parseTimeToMinutes(timeStr: string): number {
-    const [h, m] = timeStr.split(':').map(Number);
-    return (h || 0) * 60 + (m || 0);
-  }
-
   private findMatchingShift(shifts: Shift[], now: Date): Shift {
     if (!shifts || shifts.length === 0) {
       const fallback = new Shift();
@@ -56,12 +71,12 @@ export class AttendanceService {
       return fallback;
     }
 
-    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+    const currentMinutes = getVnDateParts(now).minuteOfDay;
 
-    // Check which shift the current time falls into
+    // Check which shift the current time falls into (theo giờ VN +07:00)
     for (const shift of shifts) {
-      const startMin = this.parseTimeToMinutes(shift.startTime);
-      const endMin = this.parseTimeToMinutes(shift.endTime);
+      const startMin = parseTimeToMinutes(shift.startTime);
+      const endMin = parseTimeToMinutes(shift.endTime);
 
       if (startMin <= endMin) {
         if (currentMinutes >= startMin && currentMinutes <= endMin) {
@@ -75,12 +90,13 @@ export class AttendanceService {
       }
     }
 
-    // If none directly match, pick the closest one
+    // If none directly match, pick the closest one (circular 1440-minute distance)
     let closestShift = shifts[0];
     let minDiff = 24 * 60;
     for (const shift of shifts) {
-      const startMin = this.parseTimeToMinutes(shift.startTime);
-      const diff = Math.abs(currentMinutes - startMin);
+      const startMin = parseTimeToMinutes(shift.startTime);
+      const rawDiff = Math.abs(currentMinutes - startMin);
+      const diff = Math.min(rawDiff, 1440 - rawDiff);
       if (diff < minDiff) {
         minDiff = diff;
         closestShift = shift;
@@ -116,10 +132,7 @@ export class AttendanceService {
 
     if (openAttendance) {
       const checkInDate = new Date(openAttendance.checkInAt);
-      const isSameDay =
-        checkInDate.getFullYear() === now.getFullYear() &&
-        checkInDate.getMonth() === now.getMonth() &&
-        checkInDate.getDate() === now.getDate();
+      const isSameDay = isSameVnDate(checkInDate, now);
 
       const diffHours = (now.getTime() - checkInDate.getTime()) / (1000 * 60 * 60);
       if (!isSameDay || diffHours > 16) {
@@ -129,32 +142,28 @@ export class AttendanceService {
           `NV ${employee.employeeCode} còn 1 ca ngày cũ (${checkInDate.toISOString()}) chưa Check-out — cho phép mở ca mới và giữ anomaly để Manager xử lý.`,
         );
       } else {
-        const inTimeStr = checkInDate.toLocaleTimeString('vi-VN', {
-          hour: '2-digit',
-          minute: '2-digit',
-        });
+        const inParts = getVnDateParts(checkInDate);
+        const inTimeStr = `${String(inParts.hour).padStart(2, '0')}:${String(inParts.minute).padStart(2, '0')}`;
         throw new BadRequestException(
           `Nhân viên ${employee.fullName} (${employee.employeeCode}) đã vào ca lúc ${inTimeStr} và chưa hoàn tất tan ca (Check-out).`,
         );
       }
     }
 
-    // Determine shift
+    // Determine shift (theo giờ VN +07:00)
     const activeShifts = await this.shiftService.findAll({
       branchId: dto.branchId,
       activeOnly: true,
     });
     const currentShift = this.findMatchingShift(activeShifts, now);
 
-    // Determine ON_TIME or LATE
-    const startMinutes = this.parseTimeToMinutes(currentShift.startTime);
-    const graceLimit = startMinutes + (currentShift.gracePeriodMinutes || 15);
-    const currentMinutes = now.getHours() * 60 + now.getMinutes();
-
-    let status = 'ON_TIME';
-    if (currentMinutes > graceLimit) {
-      status = 'LATE';
-    }
+    // Tính số phút đi trễ độc lập (hỗ trợ cả ca đêm qua 00:00)
+    const punctuality = computeShiftPunctuality({
+      shiftStartTime: currentShift.startTime,
+      shiftEndTime: currentShift.endTime,
+      gracePeriodMinutes: currentShift.gracePeriodMinutes || 15,
+      checkInAt: now,
+    });
 
     const attendance = new Attendance();
     attendance.employeeId = employee.id;
@@ -163,14 +172,16 @@ export class AttendanceService {
     attendance.shiftCode = currentShift.code;
     attendance.checkInAt = now;
     attendance.checkInPhoto = dto.snapshotPhoto || null;
-    attendance.status = status;
+    attendance.status = punctuality.status;
+    attendance.lateMinutes = punctuality.lateMinutes;
+    attendance.earlyLeaveMinutes = 0;
     attendance.isFaceVerified = dto.faceVerified !== false;
 
     const saved = await this.attendanceRepository.save(attendance);
     saved.employee = employee;
 
     this.logger.log(
-      `Check-in thành công: NV ${employee.employeeCode} (${employee.fullName}) - Ca: ${currentShift.code} - Trạng thái: ${status}`,
+      `Check-in thành công: NV ${employee.employeeCode} (${employee.fullName}) - Ca: ${currentShift.code} - Trạng thái: ${punctuality.status} (trễ ${punctuality.lateMinutes}p)`,
     );
 
     return saved;
@@ -207,7 +218,7 @@ export class AttendanceService {
     openAttendance.checkOutPhoto = dto.snapshotPhoto;
     openAttendance.workingHours = hours;
 
-    // Kiểm tra về sớm (EARLY_LEAVE) so với giờ kết thúc ca làm việc
+    // Kiểm tra đi trễ + về sớm ĐỘC LẬP (hỗ trợ cả ca qua đêm vắt qua 00:00)
     try {
       const shifts = await this.shiftService.findAll({
         branchId: openAttendance.branchId,
@@ -218,15 +229,25 @@ export class AttendanceService {
           (openAttendance.shiftId && s.id === openAttendance.shiftId) ||
           s.code === openAttendance.shiftCode,
       );
-      if (matchedShift && openAttendance.status === 'ON_TIME') {
-        const startMin = this.parseTimeToMinutes(matchedShift.startTime);
-        const endMin = this.parseTimeToMinutes(matchedShift.endTime);
-        const nowMin = now.getHours() * 60 + now.getMinutes();
-        const grace = Number(matchedShift.gracePeriodMinutes || 15);
-        // Chỉ áp dụng kiểm tra về sớm cho ca trong ngày (startMin < endMin)
-        if (startMin < endMin && nowMin < endMin - grace) {
-          openAttendance.status = 'EARLY_LEAVE';
-        }
+      if (matchedShift) {
+        const punctuality = computeShiftPunctuality({
+          shiftStartTime: matchedShift.startTime,
+          shiftEndTime: matchedShift.endTime,
+          gracePeriodMinutes: Number(matchedShift.gracePeriodMinutes ?? 15),
+          checkInAt: openAttendance.checkInAt,
+          checkOutAt: now,
+        });
+        openAttendance.lateMinutes = Math.max(
+          Number(openAttendance.lateMinutes || 0),
+          punctuality.lateMinutes,
+        );
+        openAttendance.earlyLeaveMinutes = punctuality.earlyLeaveMinutes;
+        openAttendance.status =
+          openAttendance.lateMinutes > 0
+            ? 'LATE'
+            : openAttendance.earlyLeaveMinutes > 0
+              ? 'EARLY_LEAVE'
+              : 'ON_TIME';
       }
     } catch {}
 
@@ -238,19 +259,20 @@ export class AttendanceService {
     saved.employee = employee;
 
     this.logger.log(
-      `Check-out thành công: NV ${employee.employeeCode} (${employee.fullName}) - Tổng giờ: ${hours}h`,
+      `Check-out thành công: NV ${employee.employeeCode} (${employee.fullName}) - Tổng giờ: ${hours}h (trễ ${saved.lateMinutes}p, về sớm ${saved.earlyLeaveMinutes}p)`,
     );
 
     return saved;
   }
 
-  async getTimesheet(dto: GetTimesheetDto): Promise<Attendance[]> {
+  async getTimesheet(dto: GetTimesheetDto, actor?: ActorContext): Promise<Attendance[]> {
+    const scopedBranchId = resolveScopedBranchId(actor, dto.branchId);
     const query = this.attendanceRepository
       .createQueryBuilder('attendance')
       .leftJoinAndSelect('attendance.employee', 'employee');
 
-    if (dto.branchId) {
-      query.andWhere('attendance.branchId = :branchId', { branchId: dto.branchId });
+    if (scopedBranchId && scopedBranchId.toUpperCase() !== 'ALL') {
+      query.andWhere('attendance.branchId = :branchId', { branchId: scopedBranchId });
     }
 
     if (dto.employeeId) {
@@ -258,15 +280,13 @@ export class AttendanceService {
     }
 
     if (dto.fromDate) {
-      const from = new Date(dto.fromDate);
-      from.setHours(0, 0, 0, 0);
-      query.andWhere('attendance.checkInAt >= :from', { from });
+      const { start } = getVnDayRange(dto.fromDate);
+      query.andWhere('attendance.checkInAt >= :from', { from: start });
     }
 
     if (dto.toDate) {
-      const to = new Date(dto.toDate);
-      to.setHours(23, 59, 59, 999);
-      query.andWhere('attendance.checkInAt <= :to', { to });
+      const { end } = getVnDayRange(dto.toDate);
+      query.andWhere('attendance.checkInAt <= :to', { to: end });
     }
 
     query.orderBy('attendance.checkInAt', 'DESC');

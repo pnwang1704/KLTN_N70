@@ -16,6 +16,7 @@ import { CreateExpenseDto } from './dto/create-expense.dto';
 import { EventsGateway } from '../events/events.gateway';
 import { VoucherService } from '../voucher/voucher.service';
 import { CustomerService } from '../customer/customer.service';
+import { getVnDateParts } from '../common/utils/vn-time.util';
 
 @Injectable()
 export class OrderService {
@@ -836,7 +837,7 @@ export class OrderService {
   }
 
   async getExpenses(params: {
-    branchId: string;
+    branchId?: string;
     cashierId?: string;
     fromDate?: string;
     toDate?: string;
@@ -844,20 +845,95 @@ export class OrderService {
     const { branchId, cashierId, fromDate, toDate } = params;
     const query = this.expenseRepository
       .createQueryBuilder('expense')
-      .where('expense.branchId = :branchId', { branchId })
       .orderBy('expense.createdAt', 'DESC');
 
+    if (branchId && String(branchId).toUpperCase() !== 'ALL') {
+      query.andWhere('expense.branchId = :branchId', { branchId: String(branchId) });
+    }
+    const parseSafeDate = (raw: string, isEnd = false): Date | null => {
+      const s = String(raw || '').trim();
+      if (!s) return null;
+      // Hỗ trợ dạng YYYY-MM-DD theo giờ VN và khôi phục dấu '+' nếu query string bị decode thành khoảng trắng
+      const normalized = /^\d{4}-\d{2}-\d{2}$/.test(s)
+        ? `${s}${isEnd ? 'T23:59:59.999+07:00' : 'T00:00:00.000+07:00'}`
+        : s.replace(/T(\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s+(\d{2}:\d{2})$/, 'T$1+$2');
+      const d = new Date(normalized);
+      return Number.isNaN(d.getTime()) ? null : d;
+    };
+
     if (fromDate) {
-      query.andWhere('expense.createdAt >= :fromDate', { fromDate: new Date(fromDate) });
+      const start = parseSafeDate(fromDate, false);
+      if (start) {
+        query.andWhere('expense.createdAt >= :fromDate', { fromDate: start });
+      }
     }
     if (toDate) {
-      query.andWhere('expense.createdAt <= :toDate', { toDate: new Date(toDate) });
+      const end = parseSafeDate(toDate, true);
+      if (end) {
+        query.andWhere('expense.createdAt <= :toDate', { toDate: end });
+      }
     }
     if (cashierId) {
       query.andWhere('(expense.cashierId = :cashierId OR expense.cashierId IS NULL)', { cashierId });
     }
 
     return query.getMany();
+  }
+
+  /**
+   * Consumer cho RabbitMQ event `inventory.po_received`:
+   * - Idempotent tuyệt đối theo idempotencyKey = "po-receipt-<receiptId>"
+   * - Tạo Expense với category = 'INVENTORY_PURCHASE', fundingSource = 'COMPANY_FUND'
+   * - Khoản chi này chỉ tính vào Báo cáo Dòng tiền (Cashflow), KHÔNG trừ vào P&L và KHÔNG trừ két ca (SHIFT_CASH)
+   */
+  async handlePoReceivedExpense(payload: {
+    idempotencyKey?: string;
+    receiptId: string;
+    receiptCode?: string;
+    poId?: string;
+    poCode?: string;
+    branchId: string;
+    supplierId?: string | null;
+    supplierName?: string;
+    amount: number;
+    category?: string;
+    fundingSource?: string;
+    receivedBy?: string;
+    occurredAt?: string;
+  }): Promise<Expense | null> {
+    const amount = Math.round(Number(payload?.amount || 0));
+    if (!Number.isFinite(amount) || amount <= 0) return null;
+
+    const idempotencyKey =
+      payload.idempotencyKey || (payload.receiptId ? `po-receipt-${payload.receiptId}` : null);
+
+    if (idempotencyKey) {
+      const existing = await this.expenseRepository.findOne({ where: { idempotencyKey } });
+      if (existing) {
+        return existing;
+      }
+    }
+
+    const expense = this.expenseRepository.create({
+      branchId: String(payload.branchId || '1'),
+      cashierId: payload.receivedBy || 'PROCUREMENT',
+      amount,
+      reason: `Nhập hàng NCC: ${payload.supplierName || 'Nhà cung cấp'} (${payload.poCode || payload.poId || 'PO'})`,
+      note: `Phiếu nhận ${payload.receiptCode || payload.receiptId} — Quỹ công ty (tách bạch P&L)`,
+      category: 'INVENTORY_PURCHASE',
+      fundingSource: payload.fundingSource || 'COMPANY_FUND',
+      idempotencyKey,
+    });
+
+    try {
+      return await this.expenseRepository.save(expense);
+    } catch (err: any) {
+      // Nếu duplicate race condition (PostgreSQL unique_violation 23505) -> trả bản ghi đã tồn tại
+      if (err?.code === '23505' && idempotencyKey) {
+        return this.expenseRepository.findOne({ where: { idempotencyKey } });
+      }
+      throw err;
+    }
   }
 
   async getShiftSummary(params: {
@@ -894,12 +970,13 @@ export class OrderService {
   }> {
     const { branchId, cashierId, fromDate, toDate } = params;
 
+    const todayVn = getVnDateParts(new Date()).dateKey;
     let startDate: Date;
     if (fromDate) {
       startDate = new Date(fromDate);
     } else {
-      startDate = new Date();
-      startDate.setHours(0, 0, 0, 0);
+      // Đầu ngày theo múi giờ Việt Nam (00:00:00 +07:00)
+      startDate = new Date(`${todayVn}T00:00:00+07:00`);
     }
 
     let endDate: Date;
@@ -953,11 +1030,11 @@ export class OrderService {
       }
     }
 
-    // Query expenses in the shift period (chỉ tính chi tiền mặt tại quầy SHIFT_CASH, loại trừ PAYROLL để không làm âm két ca)
+    // Query expenses in the shift period (chỉ tính chi tiền mặt tại quầy SHIFT_CASH, loại trừ PAYROLL và INVENTORY_PURCHASE để không làm âm két ca)
     const expenseQuery = this.expenseRepository
       .createQueryBuilder('expense')
       .where('expense.branchId = :branchId', { branchId })
-      .andWhere("(expense.category IS NULL OR expense.category != 'PAYROLL')")
+      .andWhere("(expense.category IS NULL OR expense.category NOT IN ('PAYROLL', 'INVENTORY_PURCHASE'))")
       .andWhere('expense.createdAt >= :startDate', { startDate })
       .andWhere('expense.createdAt <= :endDate', { endDate })
       .orderBy('expense.createdAt', 'DESC');
@@ -976,7 +1053,7 @@ export class OrderService {
       totalExpense,
       totalOrders: orders.length,
       cashierId,
-      date: new Date().toISOString().split('T')[0],
+      date: todayVn,
       expenses: expenses.map(e => ({
         id: e.id,
         branchId: e.branchId,

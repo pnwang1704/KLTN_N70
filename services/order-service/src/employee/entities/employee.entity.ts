@@ -21,6 +21,12 @@ export class Employee {
   @Column({ default: '1234' })
   pinCode: string;
 
+  @Column({ type: 'int', default: 0 })
+  pinFailedAttempts: number;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  pinLockedUntil?: Date | null;
+
   @Column({ type: 'varchar', default: 'HOURLY' })
   salaryType: string; // 'HOURLY' | 'MONTHLY'
 

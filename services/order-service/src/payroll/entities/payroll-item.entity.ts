@@ -28,8 +28,12 @@ export interface PayrollCalculationSnapshot {
   appliedOtMultiplierWeekday: number;
   appliedOtMultiplierWeekend: number;
   appliedOtMultiplierHoliday?: number;
+  holidayDatesApplied?: string[];
+  holidayRegularHours?: number;
   rawWeekdayOtHours?: number;
   rawWeekendOtHours?: number;
+  rawHolidayOtHours?: number;
+  holidayPay?: number;
   appliedRequireOtApproval: boolean;
   appliedFullTimeMaxOneDayPerDate: boolean;
   appliedFreeLateCountPerMonth: number;
@@ -84,6 +88,9 @@ export class PayrollItem {
   @Column({ type: 'decimal', precision: 8, scale: 2, default: 0, transformer: columnDecimalTransformer })
   approvedOtHours: number;
 
+  @Column({ type: 'decimal', precision: 8, scale: 2, default: 0, transformer: columnDecimalTransformer })
+  holidayHours: number;
+
   @Column({ type: 'int', default: 0 })
   lateCount: number;
 
@@ -96,6 +103,9 @@ export class PayrollItem {
 
   @Column('decimal', { precision: 12, scale: 2, default: 0, transformer: columnNumericTransformer })
   otPay: number;
+
+  @Column('decimal', { precision: 12, scale: 2, default: 0, transformer: columnNumericTransformer })
+  holidayPay: number;
 
   @Column('decimal', { precision: 12, scale: 2, default: 0, transformer: columnNumericTransformer })
   allowance: number;

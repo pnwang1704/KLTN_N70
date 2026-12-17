@@ -1,5 +1,5 @@
 import { Controller, Post, Body, Patch, Put, Delete, Param, Get, Query } from '@nestjs/common';
-import { MessagePattern, Payload } from '@nestjs/microservices';
+import { EventPattern, MessagePattern, Payload } from '@nestjs/microservices';
 import { OrderService } from './order.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateItemStatusDto } from './dto/update-item-status.dto';
@@ -309,10 +309,20 @@ export class OrderController {
     return this.orderService.createExpense(createExpenseDto);
   }
 
+  // RabbitMQ Event Consumer: Tạo phiếu chi INVENTORY_PURCHASE (Idempotent theo po-receipt-<receiptId>)
+  @EventPattern('inventory.po_received')
+  async handleInventoryPoReceived(@Payload() payload: any) {
+    try {
+      await this.orderService.handlePoReceivedExpense(payload);
+    } catch (e) {
+      // Tránh unhandled exception làm crash consumer
+    }
+  }
+
   // Message Pattern for getting expenses
   @MessagePattern('get_expenses')
-  async handleGetExpenses(@Payload() payload: { branchId: string; cashierId?: string; fromDate?: string; toDate?: string }) {
-    return this.orderService.getExpenses(payload);
+  async handleGetExpenses(@Payload() payload: { branchId?: string; cashierId?: string; fromDate?: string; toDate?: string }) {
+    return this.orderService.getExpenses(payload || {});
   }
 
   // HTTP endpoint for getting expenses

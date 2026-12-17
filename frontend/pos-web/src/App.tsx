@@ -212,7 +212,7 @@ function App() {
 
       {activeTab === 'INVENTORY' &&
         (user?.role === 'ADMIN' || user?.role === 'MANAGER') && (
-          <InventoryManagement branchId={branchId} />
+          <InventoryManagement branchId={branchId} user={user} branches={branches} />
         )}
 
       {activeTab === 'BRANCHES' &&

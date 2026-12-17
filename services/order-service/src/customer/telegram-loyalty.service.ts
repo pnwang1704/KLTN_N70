@@ -31,9 +31,9 @@ export class TelegramLoyaltyService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleInit() {
-    this.customerService.setTelegramNotifier((chatId, text) =>
-      this.sendMessage(chatId, text),
-    );
+    this.customerService.setTelegramNotifier(async (chatId, text) => {
+      await this.sendMessage(chatId, text);
+    });
 
     if (!this.token) {
       this.logger.log(
@@ -87,14 +87,21 @@ export class TelegramLoyaltyService implements OnModuleInit, OnModuleDestroy {
     this.isPolling = false;
   }
 
+  static escapeHtml(value: any): string {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
   async sendMessage(
     chatId: string | number,
     text: string,
     replyMarkup?: any,
-  ): Promise<void> {
-    if (!this.token) return;
+  ): Promise<boolean> {
+    if (!this.token) return false;
     try {
-      await fetch(`https://api.telegram.org/bot${this.token}/sendMessage`, {
+      const res = await fetch(`https://api.telegram.org/bot${this.token}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -104,8 +111,45 @@ export class TelegramLoyaltyService implements OnModuleInit, OnModuleDestroy {
           ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
         }),
       });
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        this.logger.warn(`Telegram sendMessage failed (${res.status}): ${errBody}`);
+        // Fallback plain text nếu HTML parse lỗi (vd chứa ký tự '<' chưa escape)
+        if (res.status === 400 && errBody.includes("can't parse entities")) {
+          const fallbackRes = await fetch(`https://api.telegram.org/bot${this.token}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chat_id: chatId,
+              text: text.replace(/<\/?[^>]+(>|$)/g, ''),
+              ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+            }),
+          });
+          return fallbackRes.ok;
+        }
+        return false;
+      }
+      return true;
     } catch (err: any) {
       this.logger.warn(`Telegram sendMessage error: ${err?.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Gửi thông báo vận hành nhân sự / bảng lương tới Admin/Manager qua TELEGRAM_ADMIN_CHAT_ID.
+   * Bỏ qua êm nếu chưa cấu hình biến môi trường, tuyệt đối không làm lỗi luồng nghiệp vụ chính.
+   */
+  async sendAdminNotification(text: string): Promise<boolean> {
+    const adminChatId = String(process.env.TELEGRAM_ADMIN_CHAT_ID || '').trim();
+    if (!this.token || !adminChatId || !text) {
+      return false;
+    }
+    try {
+      return await this.sendMessage(adminChatId, text);
+    } catch (err: any) {
+      this.logger.warn(`Telegram sendAdminNotification error: ${err?.message}`);
+      return false;
     }
   }
 
@@ -152,7 +196,7 @@ export class TelegramLoyaltyService implements OnModuleInit, OnModuleDestroy {
     }
     if (c.nearestExpiryDate && c.nearestExpiryPoints > 0) {
       lines.push(
-        `⏳ Lưu ý: <b>${c.nearestExpiryPoints} điểm</b> sẽ hết hạn vào ${new Date(c.nearestExpiryDate).toLocaleDateString('vi-VN')}`,
+        `⏳ Lưu ý: <b>${c.nearestExpiryPoints} điểm</b> sẽ hết hạn vào ${new Date(c.nearestExpiryDate).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}`,
       );
     }
     return lines.join('\n');
@@ -217,7 +261,9 @@ export class TelegramLoyaltyService implements OnModuleInit, OnModuleDestroy {
         const lines = ['📜 <b>5 giao dịch điểm gần nhất:</b>'];
         for (const tx of recent) {
           const sign = tx.points > 0 ? `+${tx.points}` : `${tx.points}`;
-          const dateStr = new Date(tx.createdAt).toLocaleDateString('vi-VN');
+          const dateStr = new Date(tx.createdAt).toLocaleDateString('vi-VN', {
+            timeZone: 'Asia/Ho_Chi_Minh',
+          });
           lines.push(`• ${dateStr}: <b>${sign}đ</b> — ${tx.note || tx.type}`);
         }
         await this.sendMessage(chatId, lines.join('\n'), this.mainMenuKeyboard());
@@ -227,8 +273,11 @@ export class TelegramLoyaltyService implements OnModuleInit, OnModuleDestroy {
 
     const msg = update.message;
     if (!msg?.chat?.id) return;
+    // Chỉ xử lý tương tác Loyalty trong chat riêng (private); không spam hướng dẫn tích điểm vào nhóm quản trị
+    if (msg.chat.type && msg.chat.type !== 'private') return;
     const chatId = String(msg.chat.id);
     const text = String(msg.text || '').trim();
+    if (!text) return;
     const username = msg.from?.username || '';
 
     const settings = await this.customerService.getSettings();

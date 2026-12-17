@@ -4,6 +4,11 @@ import { Repository } from 'typeorm';
 import { Employee } from './entities/employee.entity';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
+import {
+  ActorContext,
+  assertManagerBranchAccess,
+  resolveScopedBranchId,
+} from '../common/types/actor.type';
 
 @Injectable()
 export class EmployeeService implements OnApplicationBootstrap {
@@ -55,15 +60,19 @@ export class EmployeeService implements OnApplicationBootstrap {
     }
   }
 
-  async findAll(params: { branchId?: string; isActive?: boolean }): Promise<Employee[]> {
-    const { branchId, isActive } = params;
+  async findAll(
+    params: { branchId?: string; isActive?: boolean },
+    actor?: ActorContext,
+  ): Promise<Employee[]> {
+    const { isActive } = params;
+    const branchId = resolveScopedBranchId(actor, params.branchId);
     const query = this.employeeRepository.createQueryBuilder('employee');
 
     if (isActive !== undefined) {
       query.andWhere('employee.isActive = :isActive', { isActive });
     }
 
-    if (branchId) {
+    if (branchId && branchId.toUpperCase() !== 'ALL') {
       query.andWhere('employee.branchId = :branchId', { branchId });
     }
 
@@ -71,11 +80,12 @@ export class EmployeeService implements OnApplicationBootstrap {
     return query.getMany();
   }
 
-  async findOne(id: string): Promise<Employee> {
+  async findOne(id: string, actor?: ActorContext): Promise<Employee> {
     const employee = await this.employeeRepository.findOne({ where: { id } });
     if (!employee) {
       throw new NotFoundException(`Employee with ID ${id} not found`);
     }
+    assertManagerBranchAccess(actor, employee.branchId, 'nhân viên');
     return employee;
   }
 
@@ -111,10 +121,13 @@ export class EmployeeService implements OnApplicationBootstrap {
     return `NV${String(nextNum).padStart(2, '0')}`;
   }
 
-  async create(dto: CreateEmployeeDto): Promise<Employee> {
+  async create(dto: CreateEmployeeDto, actor?: ActorContext): Promise<Employee> {
+    const effectiveBranchId = resolveScopedBranchId(actor, dto.branchId) || dto.branchId;
+    assertManagerBranchAccess(actor, effectiveBranchId, 'nhân viên');
+
     let code = dto.employeeCode ? dto.employeeCode.trim().toUpperCase() : '';
     if (!code) {
-      code = await this.getNextEmployeeCode(dto.branchId);
+      code = await this.getNextEmployeeCode(effectiveBranchId);
     }
 
     const existing = await this.employeeRepository.findOne({
@@ -125,7 +138,7 @@ export class EmployeeService implements OnApplicationBootstrap {
     }
 
     const employee = new Employee();
-    employee.branchId = dto.branchId;
+    employee.branchId = effectiveBranchId;
     employee.employeeCode = code;
     employee.fullName = dto.fullName;
     employee.role = dto.role || 'WAITER';
@@ -143,8 +156,12 @@ export class EmployeeService implements OnApplicationBootstrap {
     return this.employeeRepository.save(employee);
   }
 
-  async update(id: string, dto: UpdateEmployeeDto): Promise<Employee> {
-    const employee = await this.findOne(id);
+  async update(id: string, dto: UpdateEmployeeDto, actor?: ActorContext): Promise<Employee> {
+    const employee = await this.findOne(id, actor);
+
+    if (dto.branchId !== undefined && String(dto.branchId) !== String(employee.branchId)) {
+      assertManagerBranchAccess(actor, dto.branchId, 'nhân viên');
+    }
 
     if (dto.employeeCode && dto.employeeCode.toUpperCase() !== employee.employeeCode) {
       const existing = await this.employeeRepository.findOne({
@@ -173,8 +190,13 @@ export class EmployeeService implements OnApplicationBootstrap {
     return this.employeeRepository.save(employee);
   }
 
-  async registerFace(id: string, descriptor: number[], avatarBase64?: string): Promise<Employee> {
-    const employee = await this.findOne(id);
+  async registerFace(
+    id: string,
+    descriptor: number[],
+    avatarBase64?: string,
+    actor?: ActorContext,
+  ): Promise<Employee> {
+    const employee = await this.findOne(id, actor);
     if (!Array.isArray(descriptor) || descriptor.length !== 128) {
       throw new BadRequestException('Face descriptor must be an array of 128 floating point numbers');
     }

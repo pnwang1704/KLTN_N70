@@ -20,8 +20,16 @@ interface SuccessScreenProps {
 export const SuccessScreen: React.FC<SuccessScreenProps> = ({ order, onBackToMenu }) => {
   const items = order?.items || [];
   const orderTime = order?.createdAt 
-    ? new Date(order.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
-    : new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    ? new Date(order.createdAt).toLocaleTimeString('vi-VN', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : new Date().toLocaleTimeString('vi-VN', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
 
   const totalAmount = order?.finalAmount ?? order?.totalAmount ?? 0;
   const isWaitingConfirm = order?.status === 'WAITING_CONFIRM';
