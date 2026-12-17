@@ -14,6 +14,10 @@ import {
   CheckCircle2,
   Loader2,
   Pencil,
+  Copy,
+  Check,
+  Ticket,
+  Sparkles,
 } from 'lucide-react';
 import api from '../lib/axios';
 import { cn, formatCurrency } from '../lib/utils';
@@ -98,6 +102,20 @@ export const CustomerManagementModal: React.FC<CustomerManagementModalProps> = (
   const [isLoading, setIsLoading] = useState(false);
   const [isSavingPolicy, setIsSavingPolicy] = useState(false);
   const [redeemingPkgId, setRedeemingPkgId] = useState<string | null>(null);
+  const [pendingRedeemPkg, setPendingRedeemPkg] = useState<LoyaltyRedeemPackage | null>(null);
+  const [redeemResult, setRedeemResult] = useState<{
+    customerName: string;
+    customerPhone: string;
+    hasTelegram: boolean;
+    voucherCode: string;
+    label: string;
+    discountAmount: number;
+    minOrderAmount: number;
+    expiresAt: string | null;
+    pointsDeducted: number;
+    remainingPoints: number;
+  } | null>(null);
+  const [copiedVoucherCode, setCopiedVoucherCode] = useState(false);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Quick Add Customer Form
@@ -225,32 +243,53 @@ export const CustomerManagementModal: React.FC<CustomerManagementModalProps> = (
     }
   };
 
-  const handleRedeemVoucher = async (pkg: LoyaltyRedeemPackage) => {
+  const handleRedeemVoucher = (pkg: LoyaltyRedeemPackage) => {
     if (!selectedCustomer) return;
-    if (
-      !window.confirm(
-        `Đổi ${pkg.pointsCost} điểm của "${selectedCustomer.fullName}" để lấy Voucher "${pkg.label}"?`,
-      )
-    ) {
-      return;
-    }
+    setPendingRedeemPkg(pkg);
+  };
+
+  const handleConfirmRedeemVoucher = async () => {
+    if (!selectedCustomer || !pendingRedeemPkg) return;
+    const pkg = pendingRedeemPkg;
     setRedeemingPkgId(pkg.id);
     try {
       const res = await api.post(`/customers/${selectedCustomer.id}/redeem`, {
         packageId: pkg.id,
       });
-      const code = res.data?.voucher?.code;
+      const voucher = res.data?.voucher;
+      const updatedCustomer = res.data?.customer;
+      const code = voucher?.code || '';
+      setPendingRedeemPkg(null);
+      setCopiedVoucherCode(false);
+      setRedeemResult({
+        customerName: selectedCustomer.fullName,
+        customerPhone: selectedCustomer.phone,
+        hasTelegram: Boolean(selectedCustomer.telegramChatId),
+        voucherCode: code,
+        label: pkg.label,
+        discountAmount: Number(pkg.discountAmount || 0),
+        minOrderAmount: Number(pkg.minOrderAmount || 0),
+        expiresAt: voucher?.expiresAt || null,
+        pointsDeducted: Number(pkg.pointsCost || 0),
+        remainingPoints:
+          updatedCustomer?.totalPoints !== undefined
+            ? Number(updatedCustomer.totalPoints)
+            : Math.max(0, Number(selectedCustomer.totalPoints || 0) - Number(pkg.pointsCost || 0)),
+      });
       await fetchData();
-      showNotice(
-        'success',
-        `Đổi điểm thành công! Mã Voucher mới: ${code} (đã kích hoạt dùng ngay tại POS).`,
-      );
     } catch (err: any) {
+      setPendingRedeemPkg(null);
       const msg = err?.response?.data?.message || 'Không thể đổi voucher.';
       showNotice('error', Array.isArray(msg) ? msg.join(', ') : String(msg));
     } finally {
       setRedeemingPkgId(null);
     }
+  };
+
+  const handleCopyRedeemedCode = (code: string) => {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopiedVoucherCode(true);
+    setTimeout(() => setCopiedVoucherCode(false), 2500);
   };
 
   const handleSavePolicy = async () => {
@@ -696,8 +735,8 @@ export const CustomerManagementModal: React.FC<CustomerManagementModalProps> = (
                                 {redeemingPkgId === pkg.id
                                   ? 'Đang đổi...'
                                   : canAfford
-                                  ? 'Đổi ngay'
-                                  : 'Chưa đủ điểm'}
+                                    ? 'Đổi ngay'
+                                    : 'Chưa đủ điểm'}
                               </button>
                             </div>
                           );
@@ -1085,6 +1124,208 @@ export const CustomerManagementModal: React.FC<CustomerManagementModalProps> = (
           )
         )}
       </div>
+
+      {/* Sub-modal Xác nhận đổi điểm lấy Voucher */}
+      {pendingRedeemPkg && selectedCustomer && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl border border-zinc-200 animate-in zoom-in-95 duration-150">
+            <div className="px-5 py-4 bg-gradient-to-r from-amber-500 to-orange-500 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
+                  <Gift size={18} />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-sm">Xác nhận Quy đổi Điểm thưởng</h3>
+                  <p className="text-[11px] text-amber-50">
+                    Trừ điểm tự động theo lô gần hết hạn (FIFO)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(redeemingPkgId)}
+                onClick={() => setPendingRedeemPkg(null)}
+                className="p-1 rounded-full hover:bg-white/20 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="p-3.5 rounded-xl bg-zinc-50 border border-zinc-200 space-y-2 text-xs">
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-500">Hội viên</span>
+                  <span className="font-bold text-zinc-900">
+                    {selectedCustomer.fullName} ({selectedCustomer.phone})
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-500">Gói ưu đãi</span>
+                  <span className="font-bold text-amber-700">{pendingRedeemPkg.label}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-500">Điều kiện áp dụng</span>
+                  <span className="font-semibold text-zinc-700">
+                    Đơn từ {formatCurrency(pendingRedeemPkg.minOrderAmount)} • Hạn {pendingRedeemPkg.validDays} ngày
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="p-2.5 rounded-xl bg-zinc-50 border border-zinc-200">
+                  <div className="text-[10px] font-semibold uppercase text-zinc-500">Điểm hiện có</div>
+                  <div className="text-sm font-black text-zinc-900 mt-0.5">
+                    {selectedCustomer.totalPoints}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
+                  <div className="text-[10px] font-semibold uppercase text-amber-700">Điểm quy đổi</div>
+                  <div className="text-sm font-black text-amber-700 mt-0.5">
+                    −{pendingRedeemPkg.pointsCost}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                  <div className="text-[10px] font-semibold uppercase text-emerald-700">Còn lại</div>
+                  <div className="text-sm font-black text-emerald-700 mt-0.5">
+                    {Math.max(0, selectedCustomer.totalPoints - pendingRedeemPkg.pointsCost)}
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-zinc-500 leading-relaxed">
+                Mã Voucher cá nhân phát hành chỉ áp dụng <strong>01 lần</strong> cho đúng số điện thoại{' '}
+                <strong>{selectedCustomer.phone}</strong> và hiển thị tự động khi thu ngân tra cứu hội viên tại quầy POS.
+              </p>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={Boolean(redeemingPkgId)}
+                  onClick={() => setPendingRedeemPkg(null)}
+                  className="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-xs font-bold cursor-pointer"
+                >
+                  Hủy bỏ
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(redeemingPkgId)}
+                  onClick={handleConfirmRedeemVoucher}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  {redeemingPkgId ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      <span>Đang phát hành...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Gift size={14} />
+                      <span>Xác nhận Đổi Voucher</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sub-modal Kết quả phát hành Voucher thành công */}
+      {redeemResult && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl border border-emerald-200 animate-in zoom-in-95 duration-150">
+            <div className="p-6 text-center space-y-4">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
+                <Sparkles size={28} />
+              </div>
+
+              <div>
+                <h3 className="text-lg font-extrabold text-zinc-900">
+                  Phát hành Voucher Thành Công
+                </h3>
+                <p className="text-xs text-zinc-500 mt-1">
+                  Hội viên <strong className="text-zinc-800">{redeemResult.customerName}</strong> ({redeemResult.customerPhone})
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-gradient-to-br from-blue-50 via-indigo-50 to-violet-50 border-2 border-dashed border-blue-300 space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-blue-700 flex items-center justify-center gap-1">
+                  <Ticket size={13} /> Mã ưu đãi cá nhân (Dùng 1 lần)
+                </div>
+                <div className="text-2xl font-black tracking-widest text-zinc-900 font-mono">
+                  {redeemResult.voucherCode}
+                </div>
+                <div className="text-xs font-bold text-blue-800">
+                  Giảm {formatCurrency(redeemResult.discountAmount)} • Đơn từ{' '}
+                  {formatCurrency(redeemResult.minOrderAmount)}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopyRedeemedCode(redeemResult.voucherCode)}
+                  className={cn(
+                    'mt-1 px-3.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer',
+                    copiedVoucherCode
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-white hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200',
+                  )}
+                >
+                  {copiedVoucherCode ? (
+                    <>
+                      <Check size={13} /> Đã sao chép mã
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={13} /> Sao chép mã Voucher
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 text-xs space-y-1.5 text-left">
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">Điểm đã trừ (FIFO):</span>
+                  <span className="font-bold text-amber-700">−{redeemResult.pointsDeducted} điểm</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">Điểm khả dụng còn lại:</span>
+                  <span className="font-bold text-emerald-700">{redeemResult.remainingPoints} điểm</span>
+                </div>
+                {redeemResult.expiresAt && (
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Hạn sử dụng:</span>
+                    <span className="font-semibold text-zinc-800">
+                      {new Date(redeemResult.expiresAt).toLocaleDateString('vi-VN', {
+                        timeZone: 'Asia/Ho_Chi_Minh',
+                      })}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1.5 text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-left">
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
+                  <span>Đã kích hoạt — thu ngân có thể áp dụng 1-chạm ngay tại quầy POS.</span>
+                </div>
+                {redeemResult.hasTelegram && (
+                  <div className="flex items-center gap-1.5 font-semibold text-sky-800">
+                    <Send size={13} className="text-sky-600 shrink-0" />
+                    <span>Đã đồng bộ gửi mã Voucher trực tiếp qua Telegram hội viên.</span>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setRedeemResult(null)}
+                className="w-full py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold cursor-pointer"
+              >
+                Hoàn tất
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
