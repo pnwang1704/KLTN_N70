@@ -5,8 +5,9 @@ import type { Order } from '../types';
 
 const SOCKET_URL =
   import.meta.env.VITE_SOCKET_URL ||
+  import.meta.env.VITE_API_GATEWAY_URL ||
   import.meta.env.VITE_API_URL ||
-  'http://localhost:3004';
+  'http://localhost:3000';
 
 export const useSocket = (branchId: string) => {
   const [socket, setSocket] = useState<Socket | null>(null);
@@ -43,6 +44,9 @@ export const useSocket = (branchId: string) => {
 
     const newSocket = io(SOCKET_URL, {
       transports: ['websocket', 'polling'],
+      extraHeaders: {
+        'ngrok-skip-browser-warning': '69420',
+      },
     });
     
     newSocket.on('connect', () => {
