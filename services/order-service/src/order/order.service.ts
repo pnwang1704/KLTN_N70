@@ -850,11 +850,28 @@ export class OrderService {
     if (branchId && String(branchId).toUpperCase() !== 'ALL') {
       query.andWhere('expense.branchId = :branchId', { branchId: String(branchId) });
     }
+    const parseSafeDate = (raw: string, isEnd = false): Date | null => {
+      const s = String(raw || '').trim();
+      if (!s) return null;
+      // Hỗ trợ dạng YYYY-MM-DD theo giờ VN và khôi phục dấu '+' nếu query string bị decode thành khoảng trắng
+      const normalized = /^\d{4}-\d{2}-\d{2}$/.test(s)
+        ? `${s}${isEnd ? 'T23:59:59.999+07:00' : 'T00:00:00.000+07:00'}`
+        : s.replace(/T(\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s+(\d{2}:\d{2})$/, 'T$1+$2');
+      const d = new Date(normalized);
+      return Number.isNaN(d.getTime()) ? null : d;
+    };
+
     if (fromDate) {
-      query.andWhere('expense.createdAt >= :fromDate', { fromDate: new Date(fromDate) });
+      const start = parseSafeDate(fromDate, false);
+      if (start) {
+        query.andWhere('expense.createdAt >= :fromDate', { fromDate: start });
+      }
     }
     if (toDate) {
-      query.andWhere('expense.createdAt <= :toDate', { toDate: new Date(toDate) });
+      const end = parseSafeDate(toDate, true);
+      if (end) {
+        query.andWhere('expense.createdAt <= :toDate', { toDate: end });
+      }
     }
     if (cashierId) {
       query.andWhere('(expense.cashierId = :cashierId OR expense.cashierId IS NULL)', { cashierId });

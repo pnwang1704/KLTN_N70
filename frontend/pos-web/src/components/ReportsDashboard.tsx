@@ -13,6 +13,9 @@ import {
   CreditCard,
   BarChart3,
   Loader2,
+  Receipt,
+  Search,
+  Printer,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -31,9 +34,10 @@ import {
 } from 'recharts';
 import * as XLSX from 'xlsx';
 import api from '../lib/axios';
-import { formatCurrency, cn } from '../lib/utils';
+import { formatCurrency, formatDateTimeFull, cn } from '../lib/utils';
 import type { BranchItem } from './BranchManagement';
 import { AiSummaryPanel, AiCopilotDrawer } from './AiReportAssistant';
+import { printExpenseReceipt } from './ExpenseModal';
 
 interface ReportsDashboardProps {
   activeBranchId: string;
@@ -123,6 +127,13 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
     }>
   >([]);
 
+  // Sổ quản lý Phiếu chi (Quỹ công ty & Két ca — chỉ ADMIN & MANAGER)
+  const [expenses, setExpenses] = useState<any[]>([]);
+  const [expenseCategoryFilter, setExpenseCategoryFilter] = useState<
+    'ALL' | 'SHIFT_CASH' | 'INVENTORY_PURCHASE' | 'PAYROLL'
+  >('ALL');
+  const [expenseSearch, setExpenseSearch] = useState('');
+
   const handleSelectPreset = (preset: DatePreset) => {
     setDatePreset(preset);
     if (preset !== 'CUSTOM') {
@@ -140,7 +151,12 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
       endDate,
     };
     try {
-      const [ovRes, chartRes, pmRes, topRes, peakRes, cmpRes] = await Promise.allSettled([
+      const expenseParams = {
+        branchId: selectedBranchId,
+        fromDate: new Date(`${startDate}T00:00:00+07:00`).toISOString(),
+        toDate: new Date(`${endDate}T23:59:59.999+07:00`).toISOString(),
+      };
+      const [ovRes, chartRes, pmRes, topRes, peakRes, cmpRes, expRes] = await Promise.allSettled([
         api.get('/reports/overview', { params }),
         api.get('/reports/revenue-chart', { params }),
         api.get('/reports/payment-methods', { params }),
@@ -149,6 +165,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
         selectedBranchId === 'ALL'
           ? api.get('/reports/branches-comparison', { params })
           : Promise.resolve({ data: [] }),
+        api.get('/orders/expenses', { params: expenseParams }),
       ]);
 
       if (ovRes.status === 'fulfilled' && ovRes.value.data) {
@@ -168,6 +185,11 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
       }
       if (cmpRes.status === 'fulfilled' && Array.isArray(cmpRes.value.data)) {
         setBranchComparison(cmpRes.value.data);
+      }
+      if (expRes.status === 'fulfilled' && Array.isArray(expRes.value.data)) {
+        setExpenses(expRes.value.data);
+      } else {
+        setExpenses([]);
       }
     } catch (err) {
       console.error('Lỗi tải dữ liệu báo cáo:', err);
@@ -595,6 +617,235 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
             </div>
           </div>
         </div>
+
+        {/* ROW 1.8: SỔ QUẢN LÝ PHIẾU CHI (QUỸ CÔNG TY & KÉT CA — CHỈ ADMIN / MANAGER) */}
+        {(() => {
+          const resolveExpCat = (exp: any): 'SHIFT_CASH' | 'INVENTORY_PURCHASE' | 'PAYROLL' => {
+            const c = String(exp?.category || 'SHIFT_CASH').toUpperCase();
+            if (c === 'INVENTORY_PURCHASE') return 'INVENTORY_PURCHASE';
+            if (c === 'PAYROLL') return 'PAYROLL';
+            return 'SHIFT_CASH';
+          };
+
+          const counts = { ALL: expenses.length, SHIFT_CASH: 0, INVENTORY_PURCHASE: 0, PAYROLL: 0 };
+          for (const exp of expenses) {
+            counts[resolveExpCat(exp)] += 1;
+          }
+
+          const q = expenseSearch.trim().toLowerCase();
+          const filteredExpenses = expenses.filter((exp) => {
+            const cat = resolveExpCat(exp);
+            if (expenseCategoryFilter !== 'ALL' && cat !== expenseCategoryFilter) return false;
+            if (q) {
+              const reason = String(exp.reason || '').toLowerCase();
+              const note = String(exp.note || '').toLowerCase();
+              const actor = String(exp.cashierId || '').toLowerCase();
+              const idKey = String(exp.idempotencyKey || exp.id || '').toLowerCase();
+              if (!reason.includes(q) && !note.includes(q) && !actor.includes(q) && !idKey.includes(q)) {
+                return false;
+              }
+            }
+            return true;
+          });
+
+          const filteredTotal = filteredExpenses.reduce(
+            (sum, exp) => sum + Number(exp.amount || 0),
+            0,
+          );
+
+          const getBranchName = (bId: string) => {
+            const found = branches.find((b) => String(b.id) === String(bId));
+            return found ? found.name : `CN ${bId}`;
+          };
+
+          const filterTabs: Array<{
+            key: 'ALL' | 'SHIFT_CASH' | 'INVENTORY_PURCHASE' | 'PAYROLL';
+            label: string;
+          }> = [
+            { key: 'ALL', label: 'Tất cả' },
+            { key: 'INVENTORY_PURCHASE', label: 'Nhập hàng PO' },
+            { key: 'PAYROLL', label: 'Chi trả lương' },
+            { key: 'SHIFT_CASH', label: 'Chi tiền mặt ca' },
+          ];
+
+          return (
+            <div className="bg-white rounded-2xl border border-zinc-200 shadow-2xs overflow-hidden">
+              <div className="p-5 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-3 bg-zinc-50/70">
+                <div>
+                  <h3 className="text-sm font-black text-zinc-900 flex items-center gap-2">
+                    <Receipt size={16} className="text-blue-600" />
+                    <span>Sổ Quản lý Phiếu Chi (Quỹ công ty &amp; Két ca)</span>
+                  </h3>
+                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                    Đối chiếu trực tiếp chi tiết từng khoản thực chi trong kỳ ({startDate} → {endDate}) —{' '}
+                    {canViewAllBranches
+                      ? selectedBranchId === 'ALL'
+                        ? 'Toàn chuỗi'
+                        : getBranchName(selectedBranchId)
+                      : `Khóa phạm vi: ${getBranchName(selectedBranchId)}`}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <div className="text-[11px] font-semibold uppercase text-zinc-500">
+                    Tổng thực chi ({filteredExpenses.length} phiếu)
+                  </div>
+                  <div className="text-lg font-black text-rose-600">
+                    −{formatCurrency(filteredTotal)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-5 py-3 border-b border-zinc-100 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {filterTabs.map((t) => (
+                    <button
+                      key={t.key}
+                      type="button"
+                      onClick={() => setExpenseCategoryFilter(t.key)}
+                      className={cn(
+                        'px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer border',
+                        expenseCategoryFilter === t.key
+                          ? 'bg-zinc-900 text-white border-zinc-900'
+                          : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-100',
+                      )}
+                    >
+                      {t.label} ({counts[t.key]})
+                    </button>
+                  ))}
+                </div>
+                <div className="relative w-full sm:w-64">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+                  <input
+                    type="text"
+                    value={expenseSearch}
+                    onChange={(e) => setExpenseSearch(e.target.value)}
+                    placeholder="Tìm lý do, mã PO, ghi chú..."
+                    className="w-full pl-8 pr-3 py-1.5 bg-zinc-50 border border-zinc-200 rounded-xl text-xs focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div className="overflow-x-auto max-h-[380px] overflow-y-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-zinc-100/90 text-zinc-600 font-bold uppercase sticky top-0 z-10 border-b border-zinc-200">
+                    <tr>
+                      <th className="px-4 py-3">Thời gian</th>
+                      <th className="px-4 py-3">Chi nhánh</th>
+                      <th className="px-4 py-3">Phân loại &amp; Nguồn quỹ</th>
+                      <th className="px-4 py-3">Lý do / Chứng từ</th>
+                      <th className="px-4 py-3">Người thực hiện</th>
+                      <th className="px-4 py-3 text-right">Số tiền chi</th>
+                      <th className="px-4 py-3 text-right">In</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100">
+                    {filteredExpenses.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="text-center py-10 text-zinc-400">
+                          {expenses.length === 0
+                            ? 'Chưa phát sinh phiếu chi nào trong khoảng thời gian đã chọn'
+                            : 'Không có phiếu chi nào khớp bộ lọc'}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredExpenses.map((exp) => {
+                        const cat = resolveExpCat(exp);
+                        const isCompanyFund =
+                          String(exp.fundingSource || '').toUpperCase() === 'COMPANY_FUND' ||
+                          cat === 'INVENTORY_PURCHASE' ||
+                          cat === 'PAYROLL';
+                        const catBadge =
+                          cat === 'INVENTORY_PURCHASE'
+                            ? {
+                                label: 'Nhập hàng PO',
+                                cls: 'bg-teal-50 text-teal-800 border-teal-200',
+                              }
+                            : cat === 'PAYROLL'
+                            ? {
+                                label: 'Chi trả lương',
+                                cls: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+                              }
+                            : {
+                                label: 'Chi tiền mặt ca',
+                                cls: 'bg-amber-50 text-amber-800 border-amber-200',
+                              };
+
+                        return (
+                          <tr key={exp.id} className="hover:bg-zinc-50 transition-colors">
+                            <td className="px-4 py-3 text-zinc-600 whitespace-nowrap">
+                              {formatDateTimeFull(exp.createdAt)}
+                            </td>
+                            <td className="px-4 py-3 font-semibold text-zinc-700 whitespace-nowrap">
+                              {getBranchName(exp.branchId)}
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <div className="flex flex-col gap-1 items-start">
+                                <span
+                                  className={cn(
+                                    'px-2 py-0.5 rounded-md font-bold border text-[11px]',
+                                    catBadge.cls,
+                                  )}
+                                >
+                                  {catBadge.label}
+                                </span>
+                                <span
+                                  className={cn(
+                                    'text-[10px] font-bold',
+                                    isCompanyFund ? 'text-blue-600' : 'text-amber-700',
+                                  )}
+                                >
+                                  {isCompanyFund ? 'Quỹ công ty' : 'Két thu ngân'}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="font-bold text-zinc-900">{exp.reason}</div>
+                              {exp.note && (
+                                <div className="text-[11px] text-zinc-500 mt-0.5">{exp.note}</div>
+                              )}
+                              {exp.idempotencyKey && (
+                                <div className="text-[10px] font-mono text-zinc-400 mt-0.5">
+                                  Ref: {exp.idempotencyKey}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-zinc-600 font-medium">
+                              {exp.cashierId || '—'}
+                            </td>
+                            <td className="px-4 py-3 text-right font-black text-rose-600 whitespace-nowrap">
+                              −{formatCurrency(Number(exp.amount || 0))}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                type="button"
+                                title="In phiếu chi 80mm"
+                                onClick={() =>
+                                  printExpenseReceipt({
+                                    id: exp.id,
+                                    branchId: String(exp.branchId || '1'),
+                                    cashierName: exp.cashierId || 'Quản lý',
+                                    shiftName: isCompanyFund ? 'Quỹ công ty' : 'Két thu ngân',
+                                    amount: Number(exp.amount || 0),
+                                    reason: exp.reason,
+                                    note: exp.note,
+                                    createdAt: exp.createdAt,
+                                  })
+                                }
+                                className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer"
+                              >
+                                <Printer size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* ROW 2: REVENUE & PROFIT TREND + PAYMENT METHODS */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
