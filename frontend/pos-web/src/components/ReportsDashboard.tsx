@@ -32,7 +32,7 @@ import {
   Cell,
   BarChart,
 } from 'recharts';
-import * as XLSX from 'xlsx';
+import { exportReportToExcel } from '../lib/exportReportExcel';
 import api from '../lib/axios';
 import { formatCurrency, formatDateTimeFull, cn } from '../lib/utils';
 import type { BranchItem } from './BranchManagement';
@@ -210,87 +210,22 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
       });
       const detailOrders: any[] = Array.isArray(res.data) ? res.data : [];
 
-      const wb = XLSX.utils.book_new();
-
-      // Sheet 1: Tổng quan KPI
       const selectedBranchObj = branches.find((b) => String(b.id) === String(selectedBranchId));
       const branchTitle =
         selectedBranchId === 'ALL'
           ? 'Tất cả chi nhánh (Toàn chuỗi)'
           : selectedBranchObj?.name || `Chi nhánh ${selectedBranchId}`;
 
-      const overviewSheetData = [
-        ['BÁO CÁO DOANH THU & LỢI NHUẬN - N70 POS'],
-        ['Chi nhánh', branchTitle],
-        ['Kỳ báo cáo', `${startDate} đến ${endDate}`],
-        ['Ngày xuất', new Date().toLocaleString('vi-VN')],
-        [],
-        ['Chỉ tiêu', 'Giá trị'],
-        ['Doanh thu thực thu (VNĐ)', overview.netRevenue],
-        ['Giá vốn nguyên liệu ước tính (VNĐ)', overview.estimatedCogs],
-        ['Lợi nhuận gộp (VNĐ)', overview.grossProfit],
-        ['Biên lợi nhuận gộp (%)', `${overview.grossMarginPercent || 0}%`],
-        ['Tổng số đơn đã thanh toán', overview.totalOrders],
-        ['Giá trị trung bình/đơn - AOV (VNĐ)', overview.aov],
-        ['Số đơn Hủy / Void Bill', overview.voidedCount],
-        ['Tổng giá trị đơn Hủy / Void (VNĐ)', overview.voidedAmount],
-      ];
-      const wsOverview = XLSX.utils.aoa_to_sheet(overviewSheetData);
-      XLSX.utils.book_append_sheet(wb, wsOverview, 'Tong_Quan');
-
-      // Sheet 2: Top món bán chạy
-      const topSheetData = topProducts.map((p, idx) => ({
-        'Hạng': idx + 1,
-        'Mã món': p.productId,
-        'Tên món': p.productName,
-        'Số lượng bán': p.quantity,
-        'Doanh thu (VNĐ)': p.revenue,
-        'Giá vốn (VNĐ)': p.estimatedCogs,
-        'Lợi nhuận gộp (VNĐ)': p.profit,
-      }));
-      const wsTop = XLSX.utils.json_to_sheet(
-        topSheetData.length > 0 ? topSheetData : [{ 'Thông báo': 'Chưa có dữ liệu món bán trong kỳ' }],
-      );
-      XLSX.utils.book_append_sheet(wb, wsTop, 'Top_Mon_Ban_Chay');
-
-      // Sheet 3: So sánh chi nhánh (nếu xem tất cả)
-      if (selectedBranchId === 'ALL' && branchComparison.length > 0) {
-        const cmpSheetData = branchComparison.map((b) => ({
-          'Mã CN': b.branchCode,
-          'Tên chi nhánh': b.branchName,
-          'Doanh thu thực thu (VNĐ)': b.netRevenue,
-          'Số đơn PAID': b.totalOrders,
-          'AOV (VNĐ)': b.aov,
-          'Giá vốn (VNĐ)': b.estimatedCogs,
-          'Lợi nhuận gộp (VNĐ)': b.grossProfit,
-          'Số đơn Hủy/Void': b.voidedCount,
-          'Tỷ lệ hủy (%)': b.cancelRate,
-        }));
-        const wsCmp = XLSX.utils.json_to_sheet(cmpSheetData);
-        XLSX.utils.book_append_sheet(wb, wsCmp, 'So_Sanh_Chi_Nhanh');
-      }
-
-      // Sheet 4: Chi tiết đơn hàng
-      const ordersSheetData = detailOrders.map((o) => ({
-        'Mã đơn': o.orderId,
-        'Chi nhánh': o.branchName,
-        'Hình thức': o.orderType,
-        'Trạng thái': o.status,
-        'Phương thức TT': o.paymentMethod,
-        'Chi tiết món': o.itemsSummary,
-        'Doanh thu (VNĐ)': o.revenue,
-        'Giá vốn (VNĐ)': o.estimatedCogs,
-        'Lợi nhuận gộp (VNĐ)': o.grossProfit,
-        'Lý do hủy/void': o.cancelReason,
-        'Thời gian tạo': o.createdAt ? new Date(o.createdAt).toLocaleString('vi-VN') : '',
-      }));
-      const wsOrders = XLSX.utils.json_to_sheet(
-        ordersSheetData.length > 0 ? ordersSheetData : [{ 'Thông báo': 'Không có đơn hàng trong kỳ lọc' }],
-      );
-      XLSX.utils.book_append_sheet(wb, wsOrders, 'Chi_Tiet_Don_Hang');
-
-      const fileName = `Bao_Cao_N70_${selectedBranchId}_${startDate}_${endDate}.xlsx`;
-      XLSX.writeFile(wb, fileName);
+      exportReportToExcel({
+        selectedBranchId,
+        branchTitle,
+        startDate,
+        endDate,
+        overview,
+        topProducts,
+        branchComparison,
+        detailOrders,
+      });
     } catch (err) {
       console.error('Lỗi xuất báo cáo Excel:', err);
       alert('Không thể xuất file Excel lúc này. Vui lòng thử lại!');
