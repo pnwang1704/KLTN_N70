@@ -841,16 +841,34 @@ export class ReportingService {
           ? 0
           : 99;
 
-      const targetStock = Math.max(projectedNeed7Days + minStock, minStock * 2);
-      const suggestedRestock = Math.max(0, Math.ceil(targetStock - currentStock));
-      const estimatedCost = Math.round(suggestedRestock * costPerUnit);
-
+      const needWithBuffer = projectedNeed7Days + minStock;
       let urgency: 'CRITICAL' | 'WARNING' | 'SAFE' = 'SAFE';
+      let reason: string | null = null;
+
       if (currentStock <= minStock || daysRemaining <= 2) {
         urgency = 'CRITICAL';
-      } else if (daysRemaining <= 5 || (suggestedRestock > 0 && currentStock < projectedNeed7Days + minStock)) {
+        if (currentStock <= minStock) {
+          reason = `Dưới tồn tối thiểu (${currentStock.toLocaleString('vi-VN')} ≤ ${minStock.toLocaleString('vi-VN')} ${ing.unit || ''})`;
+        } else {
+          reason = `Chỉ còn đủ ${daysRemaining} ngày (≤ 2 ngày)`;
+        }
+      } else if (daysRemaining <= 5 || currentStock < needWithBuffer) {
         urgency = 'WARNING';
+        if (daysRemaining <= 5) {
+          reason = `Chỉ còn đủ ${daysRemaining} ngày (≤ 5 ngày)`;
+        } else {
+          reason = `Không đủ dự phòng 7 ngày tới + tồn đệm (${needWithBuffer.toLocaleString('vi-VN')} ${ing.unit || ''})`;
+        }
       }
+
+      // Chỉ đề xuất nhập khi thực sự ở mức CRITICAL hoặc WARNING; SAFE luôn = 0
+      let suggestedRestock = 0;
+      if (urgency !== 'SAFE') {
+        const baseTarget =
+          projectedNeed7Days > 0 ? needWithBuffer : Math.max(minStock * 1.5, minStock + 1);
+        suggestedRestock = Math.max(1, Math.ceil(baseTarget - currentStock));
+      }
+      const estimatedCost = Math.round(suggestedRestock * costPerUnit);
 
       return {
         ingredientId: id,
@@ -866,6 +884,7 @@ export class ReportingService {
         suggestedRestock,
         estimatedCost,
         urgency,
+        reason,
       };
     });
 

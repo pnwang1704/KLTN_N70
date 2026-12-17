@@ -387,13 +387,17 @@ export class ProcurementTransferService implements OnModuleInit {
 
     const groups = new Map<
       string,
-      Array<{
-        ingredientId: string;
-        orderedPackQty: number;
-        expectedPackPrice: number;
-        purchaseUnit: string;
-        conversionFactor: number;
-      }>
+      {
+        supplierId: string | null;
+        singleUnassignedName?: string;
+        items: Array<{
+          ingredientId: string;
+          orderedPackQty: number;
+          expectedPackPrice: number;
+          purchaseUnit: string;
+          conversionFactor: number;
+        }>;
+      }
     >();
 
     for (const inp of validInputs) {
@@ -410,16 +414,25 @@ export class ProcurementTransferService implements OnModuleInit {
       const baseUnitCost = Number(stock?.averageCost || ing.costPerUnit || 0);
       const expectedPackPrice = Math.round(baseUnitCost * conversionFactor * 100) / 100;
 
-      const groupKey = ing.defaultSupplierId ? String(ing.defaultSupplierId) : '__UNASSIGNED__';
-      const arr = groups.get(groupKey) || [];
-      arr.push({
+      // Nguyên liệu cùng defaultSupplierId gom chung 1 PO;
+      // Nguyên liệu CHƯA gán NCC tách mỗi món 1 PO nháp riêng để tránh nhồi chung nhiều món khác NCC.
+      const hasSupplier = Boolean(ing.defaultSupplierId && String(ing.defaultSupplierId).trim());
+      const groupKey = hasSupplier
+        ? `SUP:${String(ing.defaultSupplierId).trim()}`
+        : `UNASSIGNED:${ing.id}`;
+      const bucket = groups.get(groupKey) || {
+        supplierId: hasSupplier ? String(ing.defaultSupplierId).trim() : null,
+        singleUnassignedName: hasSupplier ? undefined : ing.name,
+        items: [],
+      };
+      bucket.items.push({
         ingredientId: ing.id,
         orderedPackQty,
         expectedPackPrice,
         purchaseUnit: ing.purchaseUnit || ing.unit,
         conversionFactor,
       });
-      groups.set(groupKey, arr);
+      groups.set(groupKey, bucket);
     }
 
     if (groups.size === 0) {
@@ -427,20 +440,19 @@ export class ProcurementTransferService implements OnModuleInit {
     }
 
     const createdPOs: PurchaseOrder[] = [];
-    for (const [groupKey, groupItems] of groups.entries()) {
-      const supplierId = groupKey === '__UNASSIGNED__' ? null : groupKey;
+    for (const bucket of groups.values()) {
       const po = await this.createPurchaseOrder({
         branchId,
-        supplierId,
+        supplierId: bucket.supplierId,
         source: PurchaseOrderSource.AI_FORECAST,
         createExpense: true,
         createdBy: dto.createdBy || 'AI_FORECAST',
         notes:
           dto.notes ||
-          (supplierId
+          (bucket.supplierId
             ? 'PO nháp tạo tự động từ AI Dự báo nhập kho 7 ngày'
-            : 'PO nháp từ AI Dự báo (chưa gán NCC mặc định — vui lòng chọn NCC trước khi đặt)'),
-        items: groupItems,
+            : `PO nháp từ AI Dự báo cho "${bucket.singleUnassignedName || 'nguyên liệu'}" (chưa gán NCC — vui lòng chọn NCC trước khi đặt)`),
+        items: bucket.items,
       });
       createdPOs.push(po);
     }

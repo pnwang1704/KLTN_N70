@@ -413,7 +413,7 @@ ${question}`;
     const lookbackDays = req.lookbackDays || 7;
     const forecastData = await this.reportingService.getInventoryForecastData(branchId, lookbackDays);
 
-    const signature = `inv_forecast:${branchId}:${lookbackDays}:o${forecastData.totalOrdersAnalyzed}:c${forecastData.criticalCount}:w${forecastData.warningCount}:cost${forecastData.totalEstimatedCost}`;
+    const signature = `inv_forecast_v2:${branchId}:${lookbackDays}:o${forecastData.totalOrdersAnalyzed}:c${forecastData.criticalCount}:w${forecastData.warningCount}:cost${forecastData.totalEstimatedCost}`;
 
     if (!req.forceRefresh) {
       try {

@@ -406,6 +406,22 @@ export class InventoryService implements OnModuleInit {
     } else if (dto.minStockThreshold !== undefined && dto.minStock === undefined) {
       updatePayload.minStock = dto.minStockThreshold;
     }
+    if ('purchaseUnit' in updatePayload) {
+      const trimmed = String(updatePayload.purchaseUnit ?? '').trim();
+      updatePayload.purchaseUnit = trimmed ? trimmed : null;
+    }
+    if ('defaultSupplierId' in updatePayload) {
+      const trimmed = String(updatePayload.defaultSupplierId ?? '').trim();
+      updatePayload.defaultSupplierId = trimmed ? trimmed : null;
+    }
+    if ('conversionFactor' in updatePayload && updatePayload.conversionFactor !== undefined) {
+      updatePayload.conversionFactor = Math.max(0.0001, Number(updatePayload.conversionFactor) || 1);
+    }
+    if ('allowedVariancePercent' in updatePayload) {
+      const v = updatePayload.allowedVariancePercent;
+      updatePayload.allowedVariancePercent =
+        v === null || v === '' || v === undefined ? null : Number(v);
+    }
     await this.ingredientRepository.update(id, updatePayload);
     const updated = await this.ingredientRepository.findOne({ where: { id } });
     if (!updated) throw new NotFoundException('Ingredient not found');
