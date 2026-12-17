@@ -143,6 +143,31 @@ export class PayrollController {
     );
   }
 
+  @Patch('anomalies/:attendanceId/reject')
+  rejectAnomalyHttp(
+    @Param('attendanceId') attendanceId: string,
+    @Body() body: { reason?: string; actor?: ActorContext },
+    @Headers() headers?: Record<string, any>,
+  ) {
+    return this.payrollService.rejectAttendanceAnomaly(
+      attendanceId,
+      body?.reason,
+      this.extractHttpActor(headers, body?.actor),
+    );
+  }
+
+  @Post('periods/:id/notify-anomalies')
+  notifyAnomaliesHttp(
+    @Param('id') id: string,
+    @Body() body?: { actor?: ActorContext },
+    @Headers() headers?: Record<string, any>,
+  ) {
+    return this.payrollService.notifyPeriodAnomaliesToTelegram(
+      id,
+      this.extractHttpActor(headers, body?.actor),
+    );
+  }
+
   @Post('kiosk/lookup')
   kioskLookupHttp(@Body() body: { employeeCode: string; pinCode: string; branchId?: string }) {
     return this.payrollService.kioskLookupPayslips(body);
@@ -269,6 +294,22 @@ export class PayrollController {
         },
         data.actor,
       ),
+    );
+  }
+
+  @MessagePattern({ cmd: 'reject_attendance_anomaly' })
+  rejectAnomalyRpc(
+    @Payload() data: { attendanceId: string; reason?: string; actor?: ActorContext },
+  ) {
+    return this.wrapRpc(() =>
+      this.payrollService.rejectAttendanceAnomaly(data.attendanceId, data.reason, data.actor),
+    );
+  }
+
+  @MessagePattern({ cmd: 'notify_payroll_anomalies' })
+  notifyAnomaliesRpc(@Payload() data: { id: string; actor?: ActorContext }) {
+    return this.wrapRpc(() =>
+      this.payrollService.notifyPeriodAnomaliesToTelegram(data.id, data.actor),
     );
   }
 

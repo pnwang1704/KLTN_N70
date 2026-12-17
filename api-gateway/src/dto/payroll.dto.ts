@@ -95,3 +95,9 @@ export class ReopenPayrollDto {
   @IsString()
   reason: string;
 }
+
+export class RejectAnomalyDto {
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}

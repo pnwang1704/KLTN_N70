@@ -20,7 +20,11 @@ import { firstValueFrom, timeout } from 'rxjs';
 import type { Response } from 'express';
 import { Public } from './common/decorators/public.decorator';
 import { Roles } from './common/decorators/roles.decorator';
-import { ReopenPayrollDto, UpdatePayrollSettingsDto } from './dto/payroll.dto';
+import {
+  ReopenPayrollDto,
+  RejectAnomalyDto,
+  UpdatePayrollSettingsDto,
+} from './dto/payroll.dto';
 
 @Controller('payroll')
 export class PayrollController {
@@ -175,6 +179,33 @@ export class PayrollController {
           { attendanceId, ...body, actor: this.buildActor(req) },
         )
         .pipe(timeout(8000)),
+    );
+  }
+
+  @Roles('ADMIN', 'MANAGER')
+  @Patch('anomalies/:attendanceId/reject')
+  rejectAnomaly(
+    @Req() req: any,
+    @Param('attendanceId') attendanceId: string,
+    @Body() dto: RejectAnomalyDto,
+  ) {
+    return firstValueFrom(
+      this.orderClient
+        .send(
+          { cmd: 'reject_attendance_anomaly' },
+          { attendanceId, reason: dto?.reason, actor: this.buildActor(req) },
+        )
+        .pipe(timeout(8000)),
+    );
+  }
+
+  @Roles('ADMIN', 'MANAGER')
+  @Post('periods/:id/notify-anomalies')
+  notifyAnomalies(@Req() req: any, @Param('id') id: string) {
+    return firstValueFrom(
+      this.orderClient
+        .send({ cmd: 'notify_payroll_anomalies' }, { id, actor: this.buildActor(req) })
+        .pipe(timeout(10000)),
     );
   }
 

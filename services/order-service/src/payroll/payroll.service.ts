@@ -280,6 +280,9 @@ export class PayrollService implements OnModuleInit {
 
     const anomalies: AttendanceAnomaly[] = [];
     for (const rec of records) {
+      // Bỏ qua các bản ghi đã bị Quản lý từ chối / không duyệt công (không chặn chốt lương)
+      if (rec.status === 'REJECTED') continue;
+
       const hours =
         rec.workingHours !== null && rec.workingHours !== undefined
           ? Number(rec.workingHours)
@@ -425,6 +428,78 @@ export class PayrollService implements OnModuleInit {
     }
 
     return this.attendanceRepo.save(record);
+  }
+
+  /**
+   * Từ chối / Không duyệt bản ghi chấm công bất thường (VD: NV bấm nhầm, không đi làm thực tế).
+   * Giữ lại bản ghi với status = 'REJECTED' + rejectedReason để lưu vết kiểm toán (không xóa cứng),
+   * đồng thời loại hoàn toàn khỏi danh sách bất thường và khỏi phép tính lương.
+   */
+  async rejectAttendanceAnomaly(
+    attendanceId: string,
+    reason?: string,
+    actor?: ActorContext,
+  ): Promise<Attendance> {
+    const record = await this.attendanceRepo.findOne({
+      where: { id: attendanceId },
+      relations: { employee: true },
+    });
+    if (!record) {
+      throw new NotFoundException('Không tìm thấy bản ghi chấm công');
+    }
+    assertManagerBranchAccess(actor, record.branchId, 'bản ghi chấm công');
+
+    const locked = await this.isPeriodLocked(record.branchId, new Date(record.checkInAt));
+    if (locked) {
+      const { month, year } = getVnDateParts(record.checkInAt);
+      throw new BadRequestException(
+        `Kỳ lương tháng ${month}/${year} đã chốt/chi trả — không được phép từ chối chấm công!`,
+      );
+    }
+
+    const cleanReason =
+      String(reason || '').trim() || 'Quản lý không duyệt bản ghi chấm công bất thường';
+    record.status = 'REJECTED';
+    record.workingHours = 0;
+    record.lateMinutes = 0;
+    record.earlyLeaveMinutes = 0;
+    record.rejectedReason = cleanReason;
+
+    return this.attendanceRepo.save(record);
+  }
+
+  /**
+   * Gửi nhắc xử lý chấm công bất thường sang Telegram một cách CHỦ ĐỘNG (theo yêu cầu Quản lý/Admin)
+   * thay vì spam tự động mỗi lần tính lại / thử chốt lương.
+   */
+  async notifyPeriodAnomaliesToTelegram(
+    periodId: string,
+    actor?: ActorContext,
+  ): Promise<{ sent: boolean; anomalyCount: number; message: string }> {
+    const period = await this.periodRepo.findOne({ where: { id: periodId } });
+    if (!period) {
+      throw new NotFoundException('Không tìm thấy kỳ lương');
+    }
+    assertManagerBranchAccess(actor, period.branchId, 'kỳ lương');
+    const anomalies = await this.scanAnomalies(
+      period.branchId,
+      period.month,
+      period.year,
+      actor,
+      true,
+    );
+    if (anomalies.length === 0) {
+      return {
+        sent: false,
+        anomalyCount: 0,
+        message: 'Kỳ lương hiện không còn bản ghi chấm công bất thường nào.',
+      };
+    }
+    return {
+      sent: true,
+      anomalyCount: anomalies.length,
+      message: `Đã gửi thông báo nhắc xử lý ${anomalies.length} bản ghi chấm công bất thường lên nhóm Telegram quản trị.`,
+    };
   }
 
   async listPeriods(
@@ -621,6 +696,9 @@ export class PayrollService implements OnModuleInit {
       >();
 
       for (const att of empAtts) {
+        // Bỏ qua hoàn toàn các bản ghi bị Quản lý từ chối / không duyệt công
+        if (att.status === 'REJECTED') continue;
+
         // Đếm ĐỘC LẬP đi trễ và về sớm (1 ca vừa đi trễ vừa về sớm bị tính đủ cả 2 lỗi)
         if (Number(att.lateMinutes || 0) > 0 || att.status === 'LATE') {
           lateCount += 1;
@@ -815,7 +893,8 @@ export class PayrollService implements OnModuleInit {
     }
 
     const updatedPeriod = await this.recalcPeriodSummary(period);
-    const anomalies = await this.scanAnomalies(branchId, month, year, actor, true);
+    // Không spam Telegram tự động mỗi lần tính lại; chỉ trả danh sách bất thường lên UI
+    const anomalies = await this.scanAnomalies(branchId, month, year, actor, false);
 
     return {
       period: updatedPeriod,
@@ -905,8 +984,8 @@ export class PayrollService implements OnModuleInit {
       throw new BadRequestException(`Kỳ lương đã ở trạng thái ${period.status}`);
     }
 
-    // Chặn cứng nếu còn bất kỳ bản ghi chấm công bất thường nào trong tháng
-    const anomalies = await this.scanAnomalies(period.branchId, period.month, period.year, actor, true);
+    // Chặn cứng nếu còn bất kỳ bản ghi chấm công bất thường nào trong tháng (không spam Telegram)
+    const anomalies = await this.scanAnomalies(period.branchId, period.month, period.year, actor, false);
     if (anomalies.length > 0) {
       throw new BadRequestException(
         `Không thể chốt lương: còn ${anomalies.length} bản ghi chấm công bất thường (thiếu Check-out hoặc quá giờ) chưa được xử lý!`,
@@ -964,7 +1043,7 @@ export class PayrollService implements OnModuleInit {
       throw new BadRequestException('Vui lòng nhập lý do mở lại kỳ lương');
     }
 
-    return this.periodRepo.manager.transaction(async (manager) => {
+    const reopened = await this.periodRepo.manager.transaction(async (manager) => {
       const period = await manager.findOne(PayrollPeriod, {
         where: { id: periodId },
         lock: { mode: 'pessimistic_write' },
@@ -997,6 +1076,15 @@ export class PayrollService implements OnModuleInit {
 
       return manager.save(PayrollPeriod, period);
     });
+
+    if (this.telegramService) {
+      const esc = TelegramLoyaltyService.escapeHtml;
+      await this.telegramService.sendAdminNotification(
+        `🔓 <b>ĐÃ MỞ LẠI KỲ LƯƠNG (REOPENED)</b>\nChi nhánh: <b>CN ${esc(reopened.branchId)}</b> • Kỳ: <b>${reopened.month}/${reopened.year}</b>\nNgười mở lại: <b>${esc(reopened.reopenedBy)}</b>\nLý do: ${esc(reopened.reopenReason)}`,
+      );
+    }
+
+    return reopened;
   }
 
   async payPeriod(

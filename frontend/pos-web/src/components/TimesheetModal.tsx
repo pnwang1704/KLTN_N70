@@ -58,7 +58,8 @@ export interface AttendanceRecord {
   checkOutAt?: string | null;
   checkOutPhoto?: string | null;
   workingHours?: number | null;
-  status: string; // 'ON_TIME' | 'LATE' | 'EARLY_LEAVE'
+  status: string; // 'ON_TIME' | 'LATE' | 'EARLY_LEAVE' | 'REJECTED'
+  rejectedReason?: string | null;
   isFaceVerified: boolean;
   createdAt: string;
   employee?: EmployeeItem;
@@ -773,9 +774,27 @@ export const TimesheetModal: React.FC<TimesheetModalProps> = ({
                               : '-'}
                           </td>
                           <td className="py-3 px-3.5 text-center">
-                            {isLate ? (
+                            {record.status === 'REJECTED' ? (
+                              <div className="inline-flex flex-col items-center gap-0.5">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-zinc-700 bg-zinc-200 border border-zinc-300 px-2 py-0.5 rounded-full">
+                                  🚫 Từ chối công
+                                </span>
+                                {record.rejectedReason && (
+                                  <span
+                                    title={record.rejectedReason}
+                                    className="text-[10px] text-zinc-500 max-w-[160px] truncate"
+                                  >
+                                    {record.rejectedReason}
+                                  </span>
+                                )}
+                              </div>
+                            ) : isLate ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full">
                                 ⚠️ Đi trễ
+                              </span>
+                            ) : record.status === 'EARLY_LEAVE' ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                                ⚠️ Về sớm
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">

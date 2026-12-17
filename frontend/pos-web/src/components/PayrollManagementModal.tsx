@@ -17,6 +17,8 @@ import {
   Unlock,
   Calendar,
   Plus,
+  Ban,
+  Send,
 } from 'lucide-react';
 import api from '../lib/axios';
 import { formatCurrency, cn } from '../lib/utils';
@@ -76,6 +78,11 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
   const [fixCheckInTime, setFixCheckInTime] = useState<string>('');
   const [fixCheckOutTime, setFixCheckOutTime] = useState<string>('');
   const [fixStatus, setFixStatus] = useState<string>('ON_TIME');
+
+  // Từ chối / Không duyệt bản ghi chấm công bất thường
+  const [rejectingAnomaly, setRejectingAnomaly] = useState<any | null>(null);
+  const [rejectReason, setRejectReason] = useState<string>('');
+  const [isNotifyingTelegram, setIsNotifyingTelegram] = useState<boolean>(false);
 
   // Tab 2: Danh sách nhân viên & cấu hình lương
   const [employees, setEmployees] = useState<any[]>([]);
@@ -312,6 +319,59 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
       setFeedback({ type: 'error', text: err?.response?.data?.message || 'Không thể sửa chấm công.' });
     } finally {
       setIsActionLoading(false);
+    }
+  };
+
+  const openRejectAnomaly = (anom: any) => {
+    setRejectingAnomaly(anom);
+    setRejectReason('Nhân viên bấm nhầm / không phát sinh ca làm thực tế');
+  };
+
+  const handleConfirmRejectAnomaly = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectingAnomaly) return;
+    setIsActionLoading(true);
+    setFeedback(null);
+    try {
+      await api.patch(`/payroll/anomalies/${rejectingAnomaly.attendanceId}/reject`, {
+        reason: rejectReason.trim() || 'Quản lý không duyệt bản ghi chấm công bất thường',
+      });
+      setRejectingAnomaly(null);
+      setRejectReason('');
+      setFeedback({
+        type: 'success',
+        text: 'Đã từ chối duyệt bản ghi chấm công bất thường. Đang tính lại bảng lương...',
+      });
+      await handleGenerate();
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        text: err?.response?.data?.message || 'Không thể từ chối bản ghi chấm công.',
+      });
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const handleNotifyAnomaliesTelegram = async () => {
+    if (!period) return;
+    setIsNotifyingTelegram(true);
+    setFeedback(null);
+    try {
+      const res = await api.post(`/payroll/periods/${period.id}/notify-anomalies`);
+      setFeedback({
+        type: 'success',
+        text:
+          res.data?.message ||
+          'Đã gửi thông báo nhắc xử lý chấm công bất thường lên nhóm Telegram quản trị.',
+      });
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        text: err?.response?.data?.message || 'Không thể gửi nhắc qua Telegram.',
+      });
+    } finally {
+      setIsNotifyingTelegram(false);
     }
   };
 
@@ -616,28 +676,53 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
               {/* Anomaly Warning Box (Chặn chốt lương nếu còn chấm công lỗi) */}
               {anomalies.length > 0 && (
                 <div className="bg-red-50 border-2 border-red-200 rounded-2xl p-4 space-y-2.5">
-                  <div className="flex items-center gap-2 text-red-800 font-extrabold text-sm">
-                    <AlertTriangle size={18} className="text-red-600" />
-                    Phát hiện {anomalies.length} bản ghi chấm công bất thường — Chặn chốt lương cho đến khi xử lý xong!
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-red-800 font-extrabold text-sm">
+                      <AlertTriangle size={18} className="text-red-600 shrink-0" />
+                      <span>
+                        Phát hiện {anomalies.length} bản ghi chấm công bất thường — Chặn chốt lương cho đến khi xử lý xong!
+                      </span>
+                    </div>
+                    {period && (
+                      <button
+                        type="button"
+                        disabled={isNotifyingTelegram}
+                        onClick={handleNotifyAnomaliesTelegram}
+                        className="px-3 py-1.5 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Send size={13} />
+                        <span>{isNotifyingTelegram ? 'Đang gửi...' : 'Gửi nhắc Telegram'}</span>
+                      </button>
+                    )}
                   </div>
                   <div className="divide-y divide-red-200/70 bg-white rounded-xl border border-red-200 overflow-hidden">
                     {anomalies.map((a) => (
-                      <div key={a.attendanceId} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+                      <div key={a.attendanceId} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
                         <div>
                           <span className="font-bold text-zinc-900">
                             {a.employeeCode} — {a.employeeName}
                           </span>
                           <span className="text-zinc-500 ml-2">
-                            Check-in: {new Date(a.checkInAt).toLocaleString('vi-VN')} ({a.shiftCode})
+                            Check-in: {new Date(a.checkInAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} ({a.shiftCode})
                           </span>
                           <p className="text-red-600 font-semibold mt-0.5">⚠️ {a.reason}</p>
                         </div>
-                        <button
-                          onClick={() => openFixAnomaly(a)}
-                          className="shrink-0 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg text-xs flex items-center gap-1 cursor-pointer"
-                        >
-                          <Clock size={13} /> Sửa Check-in / Out
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openFixAnomaly(a)}
+                            className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg text-xs flex items-center gap-1 cursor-pointer"
+                          >
+                            <Clock size={13} /> Sửa Check-in / Out
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openRejectAnomaly(a)}
+                            className="px-3 py-1.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 border border-zinc-300 font-bold rounded-lg text-xs flex items-center gap-1 cursor-pointer"
+                          >
+                            <Ban size={13} /> Từ chối công
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1380,6 +1465,67 @@ export const PayrollManagementModal: React.FC<PayrollManagementModalProps> = ({
                 className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs cursor-pointer"
               >
                 Lưu mức lương
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Sub-Modal: Từ chối / Không duyệt bản ghi chấm công bất thường */}
+      {rejectingAnomaly && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleConfirmRejectAnomaly}
+            className="bg-white rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b pb-2.5">
+              <h3 className="font-extrabold text-zinc-900 flex items-center gap-2">
+                <Ban size={16} className="text-rose-600" />
+                Từ chối duyệt công bất thường
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRejectingAnomaly(null)}
+                className="text-zinc-400 hover:text-zinc-800 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs space-y-1">
+              <div className="font-bold text-zinc-900">
+                {rejectingAnomaly.employeeCode} — {rejectingAnomaly.employeeName} ({rejectingAnomaly.shiftCode})
+              </div>
+              <div className="text-rose-700 font-semibold">⚠️ {rejectingAnomaly.reason}</div>
+            </div>
+            <p className="text-xs text-zinc-600 leading-relaxed">
+              Bản ghi này sẽ chuyển sang trạng thái <strong>Từ chối công (REJECTED)</strong>, đặt giờ công về <strong>0h</strong>, không tính vào lương / phạt và không còn chặn chốt bảng lương (vẫn lưu lại dấu vết trong Bảng công để đối soát).
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-zinc-700 mb-1">
+                Lý do từ chối duyệt công
+              </label>
+              <textarea
+                rows={2}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="VD: Nhân viên bấm nhầm máy chấm công / thực tế nghỉ ca này..."
+                className="w-full px-3 py-2 border border-zinc-300 rounded-xl text-xs focus:outline-none focus:border-rose-500"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectingAnomaly(null)}
+                className="px-4 py-2 rounded-xl bg-zinc-100 font-bold text-xs cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={isActionLoading}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                Xác nhận Từ chối công
               </button>
             </div>
           </form>
